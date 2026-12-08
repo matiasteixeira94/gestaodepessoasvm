@@ -102,10 +102,38 @@ async function excluirArquivo(caminho, headers) {
   if (!r.ok) throw new Error(`Exclusão de ${caminho} falhou: HTTP ${r.status}`);
 }
 
+// Sem GITHUB_TOKEN, quem lê e grava é a API do sistema Gestão Industrial (mesmos
+// dados, já cifrados). Limites de lá: lista sem páginas e currículo acima de
+// ~550 KB é guardado, mas não abre. O formulário do QR code vai direto para lá
+// (redirect em vercel.json), porque o limite de envios é por IP.
+const API_GESTAO_INDUSTRIAL = "https://gestaoindustrialvm.vercel.app/api/talentos";
+
+async function repassar(req, res) {
+  if (req.method !== "GET" && req.method !== "POST") return res.status(405).json({ ok: false, erro: "Método não permitido" });
+  const opcoes = { redirect: "error", signal: AbortSignal.timeout(50_000) };
+  let url = API_GESTAO_INDUSTRIAL;
+  if (req.method === "GET") {
+    const q = new URLSearchParams({ o: String(req.query?.o ?? "") });
+    if (req.query?.id) q.set("id", String(req.query.id));
+    url += `?${q}`;
+  } else {
+    opcoes.method = "POST";
+    opcoes.headers = { "Content-Type": "application/json" };
+    opcoes.body = typeof req.body === "string" ? req.body : JSON.stringify(req.body ?? {});
+  }
+  try {
+    const r = await fetch(url, opcoes);
+    return res.status(r.status).json(await r.json());
+  } catch (e) {
+    console.error("talentos repasse:", e);
+    return res.status(502).json({ ok: false, erro: "Não consegui acessar os dados agora. Tente de novo em instantes." });
+  }
+}
+
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   const token = process.env.GITHUB_TOKEN;
-  if (!token) return res.status(500).json({ ok: false, erro: "Servidor sem GITHUB_TOKEN." });
+  if (!token) return repassar(req, res);
   const headers = headersGitHub(token);
 
   if (req.method === "GET") {

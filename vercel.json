@@ -11,6 +11,11 @@
       "source": "/",
       "destination": "/inicio.html",
       "permanent": false
+    },
+    {
+      "source": "/talentos.html",
+      "destination": "https://gestaoindustrialvm.vercel.app/talentos.html",
+      "permanent": false
     }
   ],
   "headers": [
