@@ -356,9 +356,6 @@
     }
     if (e === "verificacao") {
       const sc = T.situacaoCpf(item.r.verificacao);
-      // ficha que entrou aqui pela ordem antiga (CPF antes da entrevista)
-      if (!item.r.status.entrevista_ok) return { aviso: "A verificação de CPF agora vem depois da entrevista, e este candidato ainda não tem entrevista aprovada.", extra: campoData("Data da entrevista (opcional)"),
-        botoes: [["entrevista", "Ir para a entrevista", "primario"], ["aprova_entrevista", "✓ Já foi entrevistado e aprovado", "bom"]] };
       if (sc.situacao === "pendente") return { aviso: `O teste prático só pode ser marcado depois da verificação de CPF. Falta: ${sc.falta.join(", ")}.`, botoes: [] };
       if (sc.situacao === "ok") return { extra: campoData("Data do teste prático (opcional)"), botoes: [["cpf_ok", "✓ Verificação concluída (nada consta): marcar teste prático", "bom"]] };
       return { aviso: "Registro encontrado ou consulta inconclusiva: a decisão é da análise humana (RH/gestor). Leia o parecer antes de decidir.", extra: campoData("Data do teste prático (se liberado)"),
@@ -377,7 +374,7 @@
   }
 
   // ---------- verificação de CPF (pedido de 04/12) ----------
-  function verificacaoHtml(item) {
+  function verificacaoHtml(item, ac) {
     const v = item.r.verificacao || {}, fontes = v.fontes || {}, sc = T.situacaoCpf(v), e = T.etapaAtual(item.r);
     const aberta = e === "verificacao";
     return `<section class="bt-cpf"><details class="bt-cpf-det"${aberta ? " open" : ""}>
@@ -397,6 +394,7 @@
           </div></div>`; }).join("")}
         <div class="bt-parecer"><b>Parecer</b><p id="bt-parecer">${esc(sc.parecer || "Preencha o CPF e registre as consultas.")}</p></div>
         <div class="bt-docs-acoes"><button type="submit" class="btn btn-primary">Salvar verificação</button><span class="footnote">Registro encontrado não reprova sozinho: vai para análise humana.</span></div>
+        ${botoesHtml(ac)}
       </form>
     </details></section>`;
   }
@@ -507,7 +505,8 @@
       <div class="bt-notas" role="group" aria-label="Nota de ${esc(c.rot)}">${Object.entries(E.NOTAS).map(([n, rot]) => `<button type="button" data-comp="${c.id}" data-nota="${n}" aria-pressed="${String(ent.notas?.[c.id] ?? "") === n}">${n} · ${rot}</button>`).join("")}</div>
     </div>`).join("");
   const entrevistando = (item) => T.etapaAtual(item.r) === "entrevista" || rascunhoEnt.has(item.id) || entAberta.has(item.id);
-  function entrevistaHtml(item, topo) {
+  const botoesHtml = (ac) => (ac?.botoes.length ? `<div class="bt-botoes bt-botoes-fim">${ac.botoes.map(([k, rot, tom]) => `<button type="button" class="bt-acao bt-${tom}" data-acao="${k}">${esc(rot)}</button>`).join("")}</div>` : "");
+  function entrevistaHtml(item, topo, ac) {
     if (topo !== entrevistando(item) || (!topo && !item.r.entrevista)) return "";
     const ent = entDe(item);
     return `<section class="bt-ent"><details class="bt-cpf-det"${topo ? " open" : ""}>
@@ -526,6 +525,7 @@
         <div id="bt-comps">${competenciasHtml(ent)}</div>
         <div class="bt-parecer"><b>Parecer de competências</b><p id="bt-ent-parecer">${esc(E.resumo(ent).texto)}</p></div>
         <label class="bt-campo" style="margin-top:10px;"><span>Resultado final</span><select class="select" name="resultado"><option value="">Escolha…</option>${E.RESULTADOS.map((x) => `<option${ent.resultado === x ? " selected" : ""}>${x}</option>`).join("")}</select></label>
+        ${T.etapaAtual(item.r) === "entrevista" ? botoesHtml(ac) : ""}
         <div class="bt-docs-acoes bt-ent-salvar"><button type="submit" class="btn btn-primary">Salvar entrevista</button><span class="bt-docs-aviso" id="bt-ent-aviso"${rascunhoEnt.has(item.id) ? "" : " hidden"}>• alterações não salvas</span></div>
       </form></details></section>`;
   }
@@ -807,7 +807,14 @@
           <button type="button" class="bt-fechar" id="bt-fechar" aria-label="Fechar">✕</button>
         </div>
         ${ac.bloqueio || rs.outros > 0 ? `<div class="bt-alerta">${ac.bloqueio ? `⛔ ${esc(ac.bloqueio)}` : ""}${rs.outros > 0 ? `<div>⚠ Esta pessoa tem ${rs.outros} outro(s) envio(s) no banco (mesmo CPF, telefone ou e-mail).</div>` : ""}</div>` : ""}
-        ${entrevistaHtml(item, true) || (["triagem", "liberado", "verificacao", "teste"].includes(etapaVista(item)) ? `<button type="button" class="btn btn-primary" id="bt-ent-fazer">🗣 ${r.entrevista ? "Editar a entrevista" : "Fazer entrevista (FORM 124)"}</button>` : "")}
+        <section class="bt-acoes bt-passo" style="--cor:${T.ETAPAS[etapaVista(item)]?.cor}"><h4>Próximo passo · ${esc(T.ETAPAS[etapaVista(item)]?.rot)}</h4>
+          ${ac.aviso ? `<p class="bt-aviso">${esc(ac.aviso)}</p>` : ""}
+          ${ac.botoes.length ? `${ac.extra ?? ""}<label class="bt-campo"><span>Observação (opcional)</span><textarea class="select" id="bt-obs" rows="2"></textarea></label>
+            <div class="bt-botoes">${ac.botoes.map(([k, rot, tom]) => `<button type="button" class="bt-acao bt-${tom}" data-acao="${k}">${esc(rot)}</button>`).join("")}</div>` : `<p class="footnote">${etapaVista(item) === "contratado" ? "Candidato contratado." : ac.aviso ? "" : "Nenhuma ação disponível nesta etapa."}</p>`}
+        </section>
+        ${entrevistaHtml(item, true, ac) || (etapaVista(item) === "eliminado" ? "" : `<button type="button" class="btn" id="bt-ent-fazer">🗣 ${r.entrevista ? "Ver ou editar a entrevista" : "Fazer entrevista (FORM 124)"}</button>`)}
+        ${etapaVista(item) === "verificacao" ? verificacaoHtml(item, ac) : ""}
+        ${etapaVista(item) === "documentacao" ? pedidoDocsHtml(item) + docsHtml(item) : ""}
         <section><h4>Contato</h4>
           <div class="bt-grade">
             <span>WhatsApp</span><b>${esc(c.telefone)} ${zap.length >= 10 ? `<a href="https://wa.me/55${zap.replace(/^55/, "")}" target="_blank" rel="noopener">abrir conversa</a>` : ""}</b>
@@ -844,15 +851,11 @@
           ${item.tem_cv ? `<button type="button" class="btn" id="bt-cv">📄 Abrir currículo (${esc(r.arquivo?.tipo === "application/pdf" ? "PDF" : "foto")})</button>` : `<p class="footnote">Sem arquivo de currículo.</p>`}
         </section>
         ${deslocamentoHtml(item)}
-        ${etapaVista(item) === "eliminado" || (!r.verificacao && !["verificacao"].includes(T.etapaAtual(r))) ? "" : verificacaoHtml(item)}
+        ${["eliminado", "verificacao"].includes(etapaVista(item)) || !r.verificacao ? "" : verificacaoHtml(item)}
         ${entrevistaHtml(item, false)}
-        ${pedidoDocsHtml(item)}
-        ${etapaVista(item) === "eliminado" ? "" : docsHtml(item)}
-        <section class="bt-acoes"><h4>Processo seletivo</h4>
+        ${["eliminado", "documentacao"].includes(etapaVista(item)) ? "" : pedidoDocsHtml(item) + docsHtml(item)}
+        <section class="bt-acoes"><h4>Histórico do processo</h4>
           ${r.desistencia && T.etapaAtual(r) === "desistiu" ? `<div class="bt-desist-info"><b>Desistiu em ${dataBR(`${r.desistencia.em}T12:00:00`)}</b> · etapa ${esc(T.ETAPAS[r.desistencia.etapa]?.rot ?? r.desistencia.etapa)}<br>Motivo: ${esc(r.desistencia.motivo)}${r.desistencia.obs ? `<small>${esc(r.desistencia.obs)}</small>` : ""}</div>` : ""}
-          ${ac.aviso ? `<p class="bt-aviso">${esc(ac.aviso)}</p>` : ""}
-          ${ac.botoes.length ? `${ac.extra ?? ""}<label class="bt-campo"><span>Observação (opcional)</span><textarea class="select" id="bt-obs" rows="2"></textarea></label>
-            <div class="bt-botoes">${ac.botoes.map(([k, rot, tom]) => `<button type="button" class="bt-acao bt-${tom}" data-acao="${k}">${esc(rot)}</button>`).join("")}</div>` : `<p class="footnote">${etapaVista(item) === "contratado" ? "Candidato contratado." : ac.aviso ? "" : "Nenhuma ação disponível nesta etapa."}</p>`}
           ${desistenciaHtml(item)}
           ${entrevistasHtml(r)}
           <ol class="bt-hist">${[...(r.status?.historico || [])].reverse().map((h) => `<li><span class="bt-hist-dot" style="background:${T.ETAPAS[h.etapa]?.cor ?? "#999"}"></span><div><b>${esc(T.ETAPAS[h.etapa]?.rot ?? h.etapa)}</b> · ${dataHoraBR(h.em)}${h.por ? ` · ${esc(h.por)}` : ""}${h.obs ? `<small>${esc(h.obs)}</small>` : ""}</div></li>`).join("")}</ol>

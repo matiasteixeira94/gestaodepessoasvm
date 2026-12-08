@@ -362,7 +362,7 @@ window.TALENTOS = (() => {
   const MESES_BLOQUEIO = 6;
   const somaMeses = (iso, n) => { const d = new Date(iso); d.setMonth(d.getMonth() + n); return d.toISOString(); };
   // Etapa mostrada: bloqueio vencido vira "liberado".
-  const etapaAtual = (r) => (r.status?.etapa === "aprovado" ? "documentacao" : r.status?.etapa === "bloqueado" && r.status.bloqueado_ate && new Date(r.status.bloqueado_ate) <= new Date() ? "liberado" : r.status?.etapa ?? "triagem");
+  const etapaAtual = (r) => (r.status?.etapa === "aprovado" ? "documentacao" : r.status?.etapa === "verificacao" && !r.status.entrevista_ok ? "entrevista" /* ordem antiga: CPF vinha antes */ : r.status?.etapa === "bloqueado" && r.status.bloqueado_ate && new Date(r.status.bloqueado_ate) <= new Date() ? "liberado" : r.status?.etapa ?? "triagem");
   // Mesma pessoa em envios diferentes: CPF, telefone (8 últimos dígitos) ou e-mail.
   const chavesPessoa = (c) => [
     c.cpf && String(c.cpf).replace(/\D/g, "").length === 11 ? `cpf:${String(c.cpf).replace(/\D/g, "")}` : null,
