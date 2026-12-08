@@ -1581,3 +1581,7 @@ table.data.bt-tab { min-width: 760px; }
 .bt-comp > small { display: block; margin: 3px 0; }
 .bt-comp .bt-notas { margin-top: 8px; }
 .bt-ent-salvar { position: sticky; bottom: -30px; z-index: 1; background: var(--surface-raised); padding: 10px 0; }
+.bt-recebidos { list-style: none; margin: 0 0 10px; padding: 0; }
+.bt-recebidos li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.bt-recebidos small { display: block; color: var(--ink-muted); }
+.bt-recebidos .bt-cv { flex-basis: 100%; }

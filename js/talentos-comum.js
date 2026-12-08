@@ -73,13 +73,13 @@ window.TALENTOS = (() => {
   // ---------- leitura do currículo ----------
   const MAX_ARQUIVO = 2 * 1024 * 1024;
   // PDF: texto pelo pdf.js (carregado só quando precisa). Foto: reduz pra ~1600 px em JPEG.
-  async function lerArquivo(file) {
+  async function lerArquivo(file, { semTexto = false } = {}) {
     const tipo = file.type || "";
     if (tipo === "application/pdf" || /\.pdf$/i.test(file.name)) {
       if (file.size > MAX_ARQUIVO) throw new Error("PDF maior que 2 MB. Envie um arquivo menor ou uma foto.");
       const buf = await file.arrayBuffer();
       let texto = "";
-      try {
+      if (!semTexto) try {
         const pdfjs = await import("https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs");
         pdfjs.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs";
         const doc = await pdfjs.getDocument({ data: buf.slice(0) }).promise;
@@ -98,7 +98,7 @@ window.TALENTOS = (() => {
       const blob = await new Promise((ok) => cv.toBlob(ok, "image/jpeg", 0.82));
       return { arquivo: { nome: file.name.replace(/\.\w+$/, "") + ".jpg", tipo: "image/jpeg", b64: b64(await blob.arrayBuffer()) }, texto: "" };
     }
-    throw new Error("Envie o currículo em PDF ou foto (JPG/PNG).");
+    throw new Error("Envie em PDF ou foto (JPG/PNG).");
   }
 
   // ---------- funções de obra e triagem ----------
@@ -337,6 +337,7 @@ window.TALENTOS = (() => {
   // progresso: obrigatórios que se aplicam (não marcados "não se aplica") já entregues/conferidos
   // Contato de emergência (pedido de 04/12) conta como item obrigatório.
   const EMERGENCIA = { id: "emergencia", rot: "Contato de emergência (nome, telefone e parentesco)" };
+  const PARENTESCOS = ["", "Mãe", "Pai", "Cônjuge / companheiro(a)", "Filho(a)", "Irmão(ã)", "Avô / avó", "Tio(a)", "Primo(a)", "Sogro(a)", "Amigo(a)", "Outro"];
   const emergenciaOk = (dados) => !!(dados?.emerg_nome?.trim() && String(dados?.emerg_tel ?? "").replace(/\D/g, "").length >= 10 && dados?.emerg_parentesco);
   function progressoDocs(docs) {
     const st = docs?.itens || {};
@@ -360,6 +361,6 @@ window.TALENTOS = (() => {
 
   return { api, chave, publica, cifrar, decifrar, abrir, sair, lerArquivo, MAX_ARQUIVO, FUNCOES, EXP, CURSOS, triar, dadosDoCv, rotFuncao, idadeDe,
     SETORES, FASES, MOTIVOS_DESISTENCIA, cpfValido, formatarCpf, FONTES_CPF, RESULTADOS_CPF, situacaoCpf,
-    DOCS_CANDIDATO, DOCS_EMPRESA, DOC_STATUS, progressoDocs, emergenciaOk,
+    DOCS_CANDIDATO, DOCS_EMPRESA, DOC_STATUS, progressoDocs, emergenciaOk, PARENTESCOS,
     ETAPAS, MESES_BLOQUEIO, somaMeses, etapaAtual, chavesPessoa, semAcento, b64, d64 };
 })();

@@ -25,6 +25,7 @@
   const E = window.ENTREVISTA, RASC = "gp_talentos_entrevista_"; // roteiro de entrevista
   const rascunhoEnt = new Map(); // id -> entrevista em digitação
   let tRasc;
+  const recebidos = new Map(); // id -> arquivos que o candidato mandou pelo link
   const rascunhoAberto = new Set(); // fichas com o checklist aberto (pra não fechar ao marcar um item)
   const st = { busca: "", funcao: "", setor: "", etapa: "", ordem: "recentes", fase: "", de: "", ate: "" };
   const dinheiro = (v) => (v === "" || v == null || isNaN(Number(v)) ? "—" : Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
@@ -319,7 +320,7 @@
     content.querySelectorAll("[data-fase]").forEach((b) => b.addEventListener("click", () => { st.fase = b.dataset.fase; st.etapa = ""; render(); }));
     content.querySelectorAll("[data-etapa-painel]").forEach((tr) => tr.addEventListener("click", () => { st.etapa = tr.dataset.etapaPainel; st.fase = ""; render(); document.getElementById("bt-lista")?.scrollIntoView({ behavior: "smooth" }); }));
     document.getElementById("bt-banco").addEventListener("click", () => { st.etapa = st.etapa === "banco" ? "" : "banco"; st.fase = ""; render(); if (st.etapa) document.getElementById("bt-lista")?.scrollIntoView({ behavior: "smooth" }); });
-    document.getElementById("bt-recarregar").addEventListener("click", carregar);
+    document.getElementById("bt-recarregar").addEventListener("click", () => { recebidos.clear(); carregar(); });
     document.getElementById("bt-qr").addEventListener("click", mostrarQr);
     document.getElementById("bt-checklist").addEventListener("click", mostrarChecklist);
     content.querySelectorAll("[data-etapa]").forEach((b) => b.addEventListener("click", () => { st.etapa = st.etapa === b.dataset.etapa ? "" : b.dataset.etapa; st.fase = ""; render(); }));
@@ -543,9 +544,10 @@
   }
 
   // ---------- pedido de documentos depois do teste prático (pedido de 08/12) ----------
-  // O último link usado em qualquer ficha já vem preenchido nas próximas.
-  const linkDocs = () => itens.filter((x) => x.r?.docs_pedido?.link).sort((a, b) => new Date(b.r.docs_pedido.em) - new Date(a.r.docs_pedido.em))[0]?.r.docs_pedido.link ?? "";
-  const linkOk = (s) => /^https?:\/\/\S+\.\S+$/i.test(s);
+  // Cada candidato tem um link próprio (documentos.html, api/_documentos.js), que
+  // vale 30 dias. A chave do link fica cifrada na ficha; o servidor só guarda o hash.
+  const DIAS_LINK = 30;
+  const linkDe = (item) => { const l = item.r.docs_link; return l && new Date(l.expira) > new Date() ? `${location.origin}/documentos.html#c=${item.id}&k=${l.chave}` : ""; };
   function mensagemDocs(item, link) {
     const d = docsDe(item), pz = prazoDocs(d);
     const lista = T.DOCS_CANDIDATO.filter((x) => x.obrig && !["entregue", "conferido", "na"].includes(d.itens?.[x.id]));
@@ -553,26 +555,39 @@
       `Olá, ${item.r.cand.nome.split(" ")[0]}! Aqui é da Viana & Moura. Parabéns pela aprovação no teste prático!`,
       `Para seguir com a sua admissão, precisamos destes documentos obrigatórios:\n${lista.map((x) => `• ${x.rot}${x.cond ? ` (${x.cond.replace(/\.$/, "").replace(/^./, (l) => l.toLowerCase())})` : ""}`).join("\n")}`,
       "Precisamos também do nome, telefone e parentesco de um contato de emergência.",
-      `${link ? `Envie os documentos por este link: ${link}` : "Envie as fotos ou os PDFs por esta conversa."}${pz && !pz.vencido ? `\nPrazo: ${pz.limite.toLocaleDateString("pt-BR")}.` : ""}`,
+      `${link ? `Envie tudo por este link, que é só seu (não repasse): ${link}` : "Envie as fotos ou os PDFs por esta conversa."}${pz && !pz.vencido ? `\nPrazo: ${pz.limite.toLocaleDateString("pt-BR")}.` : ""}`,
     ].join("\n\n");
   }
   function pedidoDocsHtml(item) {
-    if (!["aprovado", "documentacao"].includes(etapaVista(item))) return "";
-    const p = item.r.docs_pedido, link = p?.link || linkDocs(), zap = String(item.r.cand.telefone).replace(/\D/g, "").length >= 10;
-    return `<section class="bt-pedido"><h4>📨 Solicitar documentos obrigatórios</h4>
+    const p = item.r.docs_pedido, link = linkDe(item), zap = String(item.r.cand.telefone).replace(/\D/g, "").length >= 10;
+    const pedir = ["aprovado", "documentacao"].includes(etapaVista(item));
+    if (!pedir && !item.r.docs_link) return "";
+    return `<section class="bt-pedido">${pedir ? `<h4>📨 Solicitar documentos obrigatórios</h4>
       ${p ? `<p class="bt-docs-ok">✓ Solicitado em ${dataHoraBR(p.em)}${p.por ? ` por ${esc(p.por)}` : ""}.</p>` : `<p class="bt-aviso">Aprovado no teste prático: falta pedir os documentos ao candidato.</p>`}
-      <label class="bt-campo"><span>Link para envio dos documentos</span><input type="url" class="select" id="bt-pd-link" value="${esc(link)}" placeholder="https://…" /></label>
-      <p class="bt-aviso" id="bt-pd-lembrete"${linkOk(link) ? " hidden" : ""}>⚠ Lembre de colocar o link. Sem ele, a mensagem pede os documentos pela própria conversa.</p>
-      <label class="bt-campo"><span>Mensagem (pode editar)</span><textarea class="select" id="bt-pd-msg" rows="9">${esc(mensagemDocs(item, linkOk(link) ? link : ""))}</textarea></label>
-      <div class="bt-docs-acoes">${zap ? `<button type="button" class="btn btn-primary" id="bt-pd-zap">Abrir no WhatsApp</button>` : ""}<button type="button" class="btn" id="bt-pd-copiar">Copiar mensagem</button></div>
-      <p class="footnote" style="margin:6px 0 0;">Ao abrir no WhatsApp ou copiar, o pedido fica registrado na ficha. Quem envia é você.</p></section>`;
+      ${link ? `<label class="bt-campo"><span>Link deste candidato para enviar os documentos (vale até ${dataBR(item.r.docs_link.expira)})</span><input class="select" id="bt-pd-link" value="${esc(link)}" readonly /></label>`
+        : `<p class="bt-aviso" id="bt-pd-lembrete">⚠ ${item.r.docs_link ? "O link venceu. Gere outro" : "Lembre do link: gere o link"} antes de mandar a mensagem.</p><button type="button" class="btn btn-primary" id="bt-pd-gerar" style="margin-bottom:10px;">🔗 Gerar link para envio dos documentos</button>`}
+      <label class="bt-campo"><span>Mensagem (pode editar)</span><textarea class="select" id="bt-pd-msg" rows="9">${esc(mensagemDocs(item, link))}</textarea></label>
+      <div class="bt-docs-acoes">${zap ? `<button type="button" class="btn${link ? " btn-primary" : ""}" id="bt-pd-zap">Abrir no WhatsApp</button>` : ""}<button type="button" class="btn" id="bt-pd-copiar">Copiar mensagem</button></div>
+      <p class="footnote" style="margin:6px 0 0;">Ao abrir no WhatsApp ou copiar, o pedido fica registrado na ficha. Quem envia é você.</p>` : ""}
+      ${item.r.docs_link ? `<div class="bt-docs-grupo">Documentos recebidos pelo link <button type="button" class="bt-atalho" id="bt-rec-atualizar">↻ Atualizar</button></div><div id="bt-recebidos"><p class="footnote">Verificando…</p></div>` : ""}</section>`;
   }
   function ligarPedidoDocs(item) {
-    const campo = document.getElementById("bt-pd-link"), txt = document.getElementById("bt-pd-msg");
-    if (!campo) return;
-    const link = () => (linkOk(campo.value.trim()) ? campo.value.trim() : "");
-    campo.addEventListener("input", () => { document.getElementById("bt-pd-lembrete").hidden = !!link(); txt.value = mensagemDocs(item, link()); });
-    const registrar = () => { const l = link(); return salvar(item, (n) => { n.docs_pedido = { em: new Date().toISOString(), por: session.nome, link: l }; }, `Documentos obrigatórios solicitados${l ? " com o link de envio" : ""}`); };
+    if (item.r.docs_link) {
+      mostrarRecebidos(item);
+      document.getElementById("bt-rec-atualizar").onclick = () => { recebidos.delete(item.id); mostrarRecebidos(item); };
+    }
+    const txt = document.getElementById("bt-pd-msg");
+    if (!txt) return;
+    document.getElementById("bt-pd-link")?.addEventListener("focus", (e) => e.target.select());
+    document.getElementById("bt-pd-gerar")?.addEventListener("click", async (ev) => {
+      const b = ev.target; b.disabled = true; b.textContent = "Gerando…";
+      const hex = (u) => [...u].map((x) => x.toString(16).padStart(2, "0")).join("");
+      const ch = crypto.getRandomValues(new Uint8Array(32)), expira = new Date(Date.now() + DIAS_LINK * 864e5).toISOString();
+      try { await T.api(null, { acao: "link_docs", id: item.id, token: acesso.token, expira, hash: hex(new Uint8Array(await crypto.subtle.digest("SHA-256", ch))) }); }
+      catch (e) { b.disabled = false; b.textContent = `Não gerei o link: ${e.message} Tentar de novo`; return; }
+      salvar(item, (n) => { n.docs_link = { chave: hex(ch), expira }; }, "Link para envio de documentos gerado");
+    });
+    const registrar = () => salvar(item, (n) => { n.docs_pedido = { em: new Date().toISOString(), por: session.nome }; }, `Documentos obrigatórios solicitados${linkDe(item) ? " com o link de envio" : ""}`);
     document.getElementById("bt-pd-zap")?.addEventListener("click", () => {
       const zap = String(item.r.cand.telefone).replace(/\D/g, "");
       window.open(`https://wa.me/${zap.length > 11 ? zap : `55${zap}`}?text=${encodeURIComponent(txt.value)}`, "_blank", "noopener");
@@ -581,6 +596,46 @@
     document.getElementById("bt-pd-copiar").addEventListener("click", async () => {
       try { await navigator.clipboard.writeText(txt.value); } catch { txt.select(); return; }
       registrar();
+    });
+  }
+  // Arquivos que chegaram pelo link: abrir (decifra só na memória da aba) e
+  // passar para o checklist como "Entregue" (o RH confere e salva).
+  async function mostrarRecebidos(item) {
+    const alvo = () => (aberto === item.id ? document.getElementById("bt-recebidos") : null);
+    try {
+      if (!recebidos.has(item.id)) recebidos.set(item.id, (await T.api(null, { acao: "docs_recebidos", id: item.id, token: acesso.token })).arquivos);
+    } catch (e) { const a = alvo(); if (a) a.innerHTML = `<p class="footnote">Não consegui verificar agora (${esc(e.message)}).</p>`; return; }
+    const lista = recebidos.get(item.id), caixa = alvo();
+    if (!caixa) return;
+    if (!lista?.length) { caixa.innerHTML = `<p class="footnote">O candidato ainda não enviou nada.</p>`; return; }
+    const rot = (k) => (k === "emergencia" ? "Contato de emergência" : T.DOCS_CANDIDATO.find((d) => d.id === k)?.rot ?? k);
+    const d = docsDe(item), emerg = lista.filter((x) => x.doc === "emergencia").at(-1);
+    const novos = [...new Set(lista.map((x) => x.doc))].filter((k) => (k === "emergencia" ? !T.emergenciaOk(d.dados) : T.DOCS_CANDIDATO.some((x) => x.id === k) && ["pendente", undefined].includes(d.itens?.[k])));
+    caixa.innerHTML = `<ul class="bt-recebidos">${lista.map((x) => `<li><span><b>${esc(rot(x.doc))}</b><small>${dataHoraBR(x.em)}</small></span><button type="button" class="btn" data-arq="${esc(x.nome)}">Abrir</button></li>`).join("")}</ul>
+      ${novos.length ? `<button type="button" class="btn btn-primary" id="bt-rec-marcar">Passar ${novos.length} item(ns) para o checklist</button>` : ""}`;
+    const abrir = async (nome) => T.decifrar(await T.api(null, { acao: "abrir_doc", id: item.id, nome, token: acesso.token }), acesso.priv);
+    caixa.querySelectorAll("[data-arq]").forEach((b) => b.addEventListener("click", async () => {
+      b.disabled = true; b.textContent = "Abrindo…";
+      try {
+        const arq = await abrir(b.dataset.arq), li = b.closest("li");
+        if (arq.emerg_nome) { b.outerHTML = `<span>${esc(`${arq.emerg_nome} · ${arq.emerg_tel} · ${arq.emerg_parentesco}`)}</span>`; return; }
+        // o arquivo vem de fora: só PDF ou JPEG, nunca HTML
+        const pdf = arq.tipo === "application/pdf", url = URL.createObjectURL(new Blob([T.d64(arq.b64)], { type: pdf ? "application/pdf" : "image/jpeg" }));
+        b.remove();
+        li.insertAdjacentHTML("beforeend", `<div class="bt-cv">${pdf ? `<iframe src="${url}" title="Documento" class="bt-cv-quadro"></iframe>` : `<img src="${url}" alt="Documento" class="bt-cv-img" />`}
+          <div class="bt-cv-links"><a class="btn" href="${url}" target="_blank" rel="noopener">Abrir em outra aba</a><a class="btn" href="${url}" download="${esc(`${rot(li.dataset.doc || b.dataset.arq.split(".")[0])} - ${item.r.cand.nome}`.replace(/[\\/:*?"<>|]/g, " "))}.${pdf ? "pdf" : "jpg"}">Baixar</a></div></div>`);
+      } catch (e) { b.disabled = false; b.textContent = `Erro: ${e.message}`; }
+    }));
+    document.getElementById("bt-rec-marcar")?.addEventListener("click", async (ev) => {
+      ev.target.disabled = true;
+      let contato = null;
+      if (novos.includes("emergencia")) { try { contato = await abrir(emerg.nome); } catch (e) { ev.target.disabled = false; ev.target.textContent = `Erro: ${e.message}`; return; } }
+      const n = structuredClone(docsDe(item)); n.itens ??= {}; n.dados ??= {};
+      novos.filter((k) => k !== "emergencia").forEach((k) => { n.itens[k] = "entregue"; });
+      if (contato) ["emerg_nome", "emerg_tel", "emerg_parentesco"].forEach((k) => { n.dados[k] = String(contato[k] ?? "").slice(0, 80); });
+      rascunho.set(item.id, n);
+      abrirFicha(item.id);
+      document.getElementById("bt-docs-salvar")?.scrollIntoView({ block: "center" });
     });
   }
 
@@ -660,7 +715,7 @@
         <section><button type="button" class="bt-excluir" id="bt-excluir">Excluir candidato e currículo (LGPD)</button></section>
       </aside>`;
     if (rolagem) modal.querySelector(".bt-ficha").scrollTop = rolagem;
-    const fechar = () => { aberto = null; modal.innerHTML = ""; document.removeEventListener("keydown", tecla); };
+    const fechar = () => { aberto = null; recebidos.delete(id); modal.innerHTML = ""; document.removeEventListener("keydown", tecla); };
     const tecla = (e) => { if (e.key === "Escape") fechar(); };
     document.addEventListener("keydown", tecla);
     document.getElementById("bt-fechar").onclick = fechar;
@@ -700,7 +755,7 @@
     // contato de emergência (pedido de 04/12) — obrigatório para concluir a documentação
     { id: "emerg_nome", rot: "Contato de emergência · nome *", tipo: "text", grupo: "emergencia" },
     { id: "emerg_tel", rot: "Contato de emergência · telefone *", tipo: "tel", grupo: "emergencia" },
-    { id: "emerg_parentesco", rot: "Grau de parentesco *", tipo: "sel", grupo: "emergencia", op: ["", "Mãe", "Pai", "Cônjuge / companheiro(a)", "Filho(a)", "Irmão(ã)", "Avô / avó", "Tio(a)", "Primo(a)", "Sogro(a)", "Amigo(a)", "Outro"] },
+    { id: "emerg_parentesco", rot: "Grau de parentesco *", tipo: "sel", grupo: "emergencia", op: T.PARENTESCOS },
   ];
   const docsDe = (item) => rascunho.get(item.id) ?? item.r.docs ?? { itens: {}, dados: {} };
   function docsHtml(item) {
@@ -852,7 +907,7 @@
       // começa o checklist com o que já se sabe: teste prático aprovado e currículo recebido
       if (k === "libera_cpf" || k === "reprova_cpf") { n.verificacao = { ...(n.verificacao || {}), decisao: k === "libera_cpf" ? "liberado" : "reprovado", decisao_por: session.nome, decisao_em: agora, decisao_obs: obs }; n.verificacao.parecer = T.situacaoCpf(n.verificacao).parecer; }
       if (k === "reativar") delete n.desistencia;
-      if (k === "documentacao" && !n.docs) n.docs = { itens: { teste_pratico: "conferido", ...(item.tem_cv ? { curriculo: "entregue" } : {}), cnh: "na" }, dados: {} };
+      if (k === "documentacao") n.docs = { dados: {}, ...n.docs, itens: { teste_pratico: "conferido", ...(item.tem_cv ? { curriculo: "entregue" } : {}), cnh: "na", ...n.docs?.itens } };
     }, "", () => { if (ent) limparRascunho(item); });
   }
 

@@ -5,7 +5,8 @@ Banco de Talentos: currículos pelo QR code, triagem por função de obra e proc
 - `inicio.html`: login
 - `banco-talentos.html`: tela do RH (abre com o login; sem `TALENTOS_SENHA`, pede a senha do Banco de Talentos)
 - `talentos.html`: formulário público do QR code
-- `api/`: funções da Vercel
+- `documentos.html`: envio dos documentos de admissão (link por candidato, gerado na ficha)
+- `api/`: funções da Vercel. `talentos.js` e `_documentos.js` também existem no `matiasdev`, que atende este site enquanto não houver `GITHUB_TOKEN`
 
 ## Variáveis na Vercel
 

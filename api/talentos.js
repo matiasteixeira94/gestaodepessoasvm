@@ -8,13 +8,15 @@
 // (js/talentos-comum.js).
 //
 // GET  ?o=chave                 -> chave.json
-// GET  ?o=lista&apos=<id>       -> { ok, itens: [{ id, sha, k, iv, dados }], total, proximo } (em páginas)
+// GET  ?o=lista&apos=<id>       -> { ok, itens: [{ id, sha, k, iv, dados }], total, proximo } (em páginas; sem `apos`, vem tudo)
 // GET  ?o=cv&id=<id>            -> { ok, k, iv, dados }
 // POST { acao:"enviar", registro, cv? }                 público (QR code), limitado por IP
 // POST { acao:"atualizar", id, sha, registro, token }   RH (token derivado da senha)
 // POST { acao:"excluir", id, token }                    RH
+// POST documentos de admissão do candidato: ver _documentos.js
 import { createHash, timingSafeEqual, randomBytes } from "node:crypto";
 import { obterIp, limiteExcedido } from "./_rateLimit.js";
+import { ACOES_DOCS, tratarDocs, caminhosDocs, gravarNovo } from "./_documentos.js";
 import { API_GESTAO_INDUSTRIAL } from "./_acessoTalentos.js";
 import { REPO, BRANCH_TALENTOS, headersGitHub, lerArquivoGitHub, lerArquivoBrutoGitHub, gravarArquivoGitHub, shaArquivoGitHub } from "./_github.js";
 
@@ -104,8 +106,8 @@ async function excluirArquivo(caminho, headers) {
 }
 
 // Sem GITHUB_TOKEN, quem lê e grava é a API do sistema Gestão Industrial (mesmos
-// dados, já cifrados). Limites de lá: lista sem páginas e currículo acima de
-// ~550 KB é guardado, mas não abre. O formulário do QR code vai direto para lá
+// dados, já cifrados; este arquivo e _documentos.js existem lá também, então
+// mudança aqui precisa ir para lá). O formulário do QR code vai direto para lá
 // (redirect em vercel.json), porque o limite de envios é por IP.
 async function repassar(req, res) {
   if (req.method !== "GET" && req.method !== "POST") return res.status(405).json({ ok: false, erro: "Método não permitido" });
@@ -113,7 +115,7 @@ async function repassar(req, res) {
   let url = API_GESTAO_INDUSTRIAL;
   if (req.method === "GET") {
     const q = new URLSearchParams({ o: String(req.query?.o ?? "") });
-    if (req.query?.id) q.set("id", String(req.query.id));
+    for (const k of ["id", "apos"]) if (req.query?.[k] !== undefined) q.set(k, String(req.query[k]));
     url += `?${q}`;
   } else {
     opcoes.method = "POST";
@@ -144,7 +146,10 @@ export default async function handler(req, res) {
       }
       if (o === "lista") {
         const apos = String(req.query.apos ?? "");
-        return res.status(200).json({ ok: true, ...(await listar(headers, ID_OK.test(apos) ? apos : "")) });
+        const pg = await listar(headers, ID_OK.test(apos) ? apos : "");
+        // a tela antiga (matiasdev) não manda `apos` e espera a lista inteira
+        while (req.query.apos === undefined && pg.proximo) { const mais = await listar(headers, pg.proximo); pg.itens.push(...mais.itens); pg.proximo = mais.proximo; }
+        return res.status(200).json({ ok: true, ...pg });
       }
       if (o === "cv" && ID_OK.test(String(req.query.id))) {
         // leitura "raw": no formato JSON o GitHub devolve vazio acima de 1 MB
@@ -175,12 +180,21 @@ export default async function handler(req, res) {
     const id = `${agora.toISOString().replace(/\D/g, "").slice(0, 14)}-${randomBytes(3).toString("hex")}`;
     const reg = { v: 1, criado_em: agora.toISOString(), k: body.registro.k, iv: body.registro.iv, dados: body.registro.dados, tem_cv: !!body.cv };
     try {
-      if (body.cv) await gravarArquivoGitHub(`cv/${id}.json`, JSON.stringify({ k: body.cv.k, iv: body.cv.iv, dados: body.cv.dados }), null, `Banco de Talentos: currículo ${id}`, headers, { branch: BRANCH_TALENTOS });
-      await gravarArquivoGitHub(`c/${id}.json`, JSON.stringify(reg), null, `Banco de Talentos: candidato ${id}`, headers, { branch: BRANCH_TALENTOS });
+      if (body.cv) await gravarNovo(`cv/${id}.json`, JSON.stringify({ k: body.cv.k, iv: body.cv.iv, dados: body.cv.dados }), `Banco de Talentos: currículo ${id}`, headers);
+      await gravarNovo(`c/${id}.json`, JSON.stringify(reg), `Banco de Talentos: candidato ${id}`, headers);
       return res.status(200).json({ ok: true, id });
     } catch (e) {
       console.error("talentos enviar:", e);
       return res.status(502).json({ ok: false, erro: "Não consegui enviar agora. Tente de novo em instantes." });
+    }
+  }
+
+  if (ACOES_DOCS.has(body.acao)) {
+    if (!ID_OK.test(String(body.id))) return res.status(400).json({ ok: false, erro: "Candidato inválido." });
+    try { return await tratarDocs(body, res, { headers, ip, tokenValido, envelopeOk }); }
+    catch (e) {
+      console.error(`talentos ${body.acao}:`, e);
+      return res.status(e.status === 404 ? 404 : 502).json({ ok: false, erro: e.status === 404 ? "Não encontrado." : "Não consegui agora. Tente de novo em instantes." });
     }
   }
 
@@ -192,6 +206,7 @@ export default async function handler(req, res) {
     try {
       if (!(await tokenValido(body.token, headers))) return res.status(403).json({ ok: false, erro: "Senha do Banco de Talentos inválida." });
       if (body.acao === "excluir") {
+        for (const c of await caminhosDocs(body.id, headers)) await excluirArquivo(c, headers);
         await excluirArquivo(`cv/${body.id}.json`, headers);
         await excluirArquivo(`c/${body.id}.json`, headers);
         return res.status(200).json({ ok: true });
