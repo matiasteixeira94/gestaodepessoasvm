@@ -126,7 +126,6 @@
     if (e === "bloqueado") return `até ${dataBR(r.status?.etapa === "bloqueado" ? r.status.bloqueado_ate : restricao(item).ate)}`;
     if (e === "entrevista" && r.status.entrevista_em) return dataHoraBR(r.status.entrevista_em);
     if (e === "teste" && r.status.teste_em) return dataHoraBR(r.status.teste_em);
-    if (e === "aprovado" && !r.docs_pedido) return "⚠ solicitar documentos";
     if (e === "documentacao") { const pr = T.progressoDocs(r.docs); return `${r.docs_pedido ? "" : "⚠ solicitar documentos · "}${pr.ok}/${pr.total} documentos${prazoDocs(r.docs)?.vencido && !pr.completo ? " · prazo vencido" : ""}`; }
     if (e === "verificacao") { const sc = T.situacaoCpf(r.verificacao); return sc.situacao === "ok" ? "nada consta" : sc.situacao === "analise" ? (r.verificacao?.decisao ? "análise concluída" : "⚠ análise humana") : "pendente"; }
     if (e === "desistiu") return [r.desistencia?.motivo, r.desistencia?.em ? dataBR(`${r.desistencia.em}T12:00:00`) : ""].filter(Boolean).join(" · ");
@@ -143,7 +142,7 @@
   }
 
   // ---------- andamento: quem está em cada etapa e o que mudou ----------
-  const COLUNAS = ["triagem", "verificacao", "entrevista", "teste", "aprovado", "documentacao", "contratado"];
+  const COLUNAS = ["triagem", "entrevista", "verificacao", "teste", "documentacao", "contratado"];
   function andamentoHtml(legiveis) {
     const iniciais = (n) => n.split(" ").filter((p) => p.length > 2).slice(0, 2).map((p) => p[0]).join("");
     const cols = COLUNAS.map((k) => {
@@ -183,7 +182,7 @@
   }
 
   // ---------- painel gerencial (pedido de 04/12: itens 1, 5 e 8) ----------
-  const passouEntrevista = (x) => (x.r.status?.historico || []).some((h) => h.etapa === "teste" || (h.etapa === "bloqueado" && x.r.status?.motivo_bloqueio !== "cpf" && /entrevista/i.test(h.obs || "")));
+  const passouEntrevista = (x) => x.r.status?.entrevista_ok || (x.r.status?.historico || []).some((h) => h.etapa === "teste" || (h.etapa === "bloqueado" && x.r.status?.motivo_bloqueio !== "cpf" && /entrevista/i.test(h.obs || "")));
   const contratadoEm = (x) => (x.r.status?.historico || []).filter((h) => h.etapa === "contratado").at(-1)?.em;
   function painelHtml(base) {
     const n = base.length, pct = (q) => (n ? `${((q / n) * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%` : "—");
@@ -193,7 +192,6 @@
       ["Inscritos", n, "#3B6FB6", ""],
       ["Em triagem", conta(["triagem", "liberado"]), T.ETAPAS.triagem.cor, "triagem"],
       ["Em entrevista", conta(["verificacao", "entrevista", "teste"]), T.ETAPAS.entrevista.cor, "entrevista"],
-      ["Aprovados", conta(["aprovado"]), T.ETAPAS.aprovado.cor, "aprovado"],
       ["Envio de documentação", conta(["documentacao"]), T.ETAPAS.documentacao.cor, "documentacao"],
       ["Contratados", contratados, T.ETAPAS.contratado.cor, "contratado"],
       ["Banco de talentos", conta(["banco"]), T.ETAPAS.banco.cor, "banco"],
@@ -245,7 +243,7 @@
     let lista = legiveis.filter((x) => (!st.etapa || etapaVista(x) === st.etapa) && (!fase || fase.etapas.includes(etapaVista(x))) && (!st.funcao || funcaoDe(x.r) === st.funcao) && (!st.setor || (x.r.setor || "-") === st.setor) &&
       (!q || T.semAcento(`${x.r.cand.nome} ${x.r.cand.cidade ?? ""} ${x.r.deslocamento?.cidade ?? ""} ${x.r.cand.telefone} ${T.rotFuncao(funcaoDe(x.r))}`).includes(q)));
     lista.sort(st.ordem === "aderencia" ? (a, b) => aderencia(b.r) - aderencia(a.r) : st.ordem === "nome" ? (a, b) => a.r.cand.nome.localeCompare(b.r.cand.nome, "pt-BR") : (a, b) => new Date(b.criado_em) - new Date(a.criado_em));
-    const funil = ["triagem", "verificacao", "entrevista", "teste", "aprovado", "banco", "documentacao", "contratado", "desistiu", "bloqueado", "liberado", "eliminado"];
+    const funil = ["triagem", "entrevista", "verificacao", "teste", "documentacao", "contratado", "banco", "desistiu", "bloqueado", "liberado", "eliminado"];
     const porFuncao = T.FUNCOES.map((f) => ({ f, q: legiveis.filter((x) => funcaoDe(x.r) === f.k && !["eliminado", "contratado", "desistiu"].includes(etapaVista(x))).length })).filter((x) => x.q).sort((a, b) => b.q - a.q);
     const atalhos = [["30", "Últimos 30 dias"], ["90", "Últimos 90 dias"], ["ano", "Este ano"], ["", "Tudo"]];
 
@@ -307,7 +305,7 @@
           : `<p class="footnote" style="padding:12px 0;">${legiveis.length ? "Nenhum candidato neste filtro." : todosLegiveis.length ? "Nenhum currículo enviado neste período." : "Ainda não chegou nenhum currículo. Use o botão QR code para divulgar o link."}</p>`}
         ${itens.some((x) => x.ilegivel) ? `<p class="footnote">${itens.filter((x) => x.ilegivel).length} registro(s) não puderam ser abertos com esta chave.</p>` : ""}
       </div>
-      <p class="footnote">Regras: antes da entrevista o CPF passa pela verificação (registro encontrado vai para análise humana, nunca reprova sozinho). Reprovado na verificação de CPF ou na entrevista fica bloqueado por ${T.MESES_BLOQUEIO} meses; reprovado no teste prático não participa mais. Valem para a mesma pessoa em qualquer envio e em qualquer obra (CPF, telefone ou e-mail iguais). Currículos guardados criptografados.</p>
+      <p class="footnote">Regras: depois da entrevista e antes do teste prático, o CPF passa pela verificação (registro encontrado vai para análise humana, nunca reprova sozinho). Reprovado na verificação de CPF ou na entrevista fica bloqueado por ${T.MESES_BLOQUEIO} meses; reprovado no teste prático não participa mais. Valem para a mesma pessoa em qualquer envio e em qualquer obra (CPF, telefone ou e-mail iguais). Currículos guardados criptografados.</p>
       <div id="bt-modal"></div>`;
     msg = "";
     ligar();
@@ -345,25 +343,29 @@
   }
 
   // ---------- ficha do candidato ----------
-  const ATIVAS = ["triagem", "liberado", "verificacao", "entrevista", "teste", "aprovado", "banco", "documentacao"];
+  const ATIVAS = ["triagem", "liberado", "entrevista", "verificacao", "teste", "banco", "documentacao"];
+  // CPF verificado há menos de 90 dias não precisa passar de novo (fichas da ordem antiga)
+  const cpfEmDia = (r) => { const v = r.verificacao, s = T.situacaoCpf(v).situacao; return !!v && (s === "ok" || (s === "analise" && v.decisao === "liberado")) && Date.now() - new Date(v.atualizado_em || 0) < 90 * 864e5; };
   function acoesDe(item) {
     const e = T.etapaAtual(item.r), rs = restricao(item);
     if (rs.tipo === "eliminado" && e !== "contratado") return { bloqueio: rs.texto, botoes: [] };
     const campoData = (rot) => `<label class="bt-campo"><span>${rot}</span><input type="datetime-local" class="select" id="bt-data" /></label>`;
     if (e === "triagem" || e === "liberado") {
       if (rs.tipo === "bloqueado") return { bloqueio: rs.texto, botoes: [] };
-      return { botoes: [["verificacao", "Iniciar verificação de CPF (antes da entrevista)", "primario"]] };
+      return { extra: campoData("Data da entrevista (opcional)"), botoes: [["entrevista", "Chamar para a entrevista", "primario"]] };
     }
     if (e === "verificacao") {
       const sc = T.situacaoCpf(item.r.verificacao);
-      if (sc.situacao === "pendente") return { aviso: `A entrevista só pode ser marcada depois da verificação de CPF. Falta: ${sc.falta.join(", ")}.`, botoes: [] };
-      if (sc.situacao === "ok") return { extra: campoData("Data da entrevista (opcional)"), botoes: [["entrevista", "✓ Verificação concluída (nada consta): marcar entrevista", "bom"]] };
-      return { aviso: "Registro encontrado ou consulta inconclusiva: a decisão é da análise humana (RH/gestor). Leia o parecer antes de decidir.", extra: campoData("Data da entrevista (se liberado)"),
-        botoes: [["libera_cpf", "Análise humana: liberado, marcar entrevista", "bom"], ["reprova_cpf", `Análise humana: reprovado (bloqueia ${T.MESES_BLOQUEIO} meses)`, "ruim"]] };
+      // ficha que entrou aqui pela ordem antiga (CPF antes da entrevista)
+      if (!item.r.status.entrevista_ok) return { aviso: "A verificação de CPF agora vem depois da entrevista, e este candidato ainda não tem entrevista aprovada.", extra: campoData("Data da entrevista (opcional)"),
+        botoes: [["entrevista", "Ir para a entrevista", "primario"], ["aprova_entrevista", "✓ Já foi entrevistado e aprovado", "bom"]] };
+      if (sc.situacao === "pendente") return { aviso: `O teste prático só pode ser marcado depois da verificação de CPF. Falta: ${sc.falta.join(", ")}.`, botoes: [] };
+      if (sc.situacao === "ok") return { extra: campoData("Data do teste prático (opcional)"), botoes: [["cpf_ok", "✓ Verificação concluída (nada consta): marcar teste prático", "bom"]] };
+      return { aviso: "Registro encontrado ou consulta inconclusiva: a decisão é da análise humana (RH/gestor). Leia o parecer antes de decidir.", extra: campoData("Data do teste prático (se liberado)"),
+        botoes: [["libera_cpf", "Análise humana: liberado, marcar teste prático", "bom"], ["reprova_cpf", `Análise humana: reprovado (bloqueia ${T.MESES_BLOQUEIO} meses)`, "ruim"]] };
     }
-    if (e === "entrevista") return { extra: campoData("Data do teste prático (opcional, se aprovado)"), botoes: [["aprova_entrevista", "✓ Aprovado na entrevista", "bom"], ["reprova_entrevista", `✕ Reprovado na entrevista (bloqueia ${T.MESES_BLOQUEIO} meses)`, "ruim"]] };
-    if (e === "teste") return { botoes: [["aprova_teste", "✓ Aprovado no teste prático", "bom"], ["reprova_teste", "✕ Reprovado no teste prático (sai da seleção)", "ruim"]] };
-    if (e === "aprovado") return { botoes: [["documentacao", "Iniciar documentação de admissão (FORM 26)", "primario"], ["banco", "★ Aprovado, sem vaga agora: guardar no Banco de Talentos", "neutro"]] };
+    if (e === "entrevista") return { botoes: [["aprova_entrevista", cpfEmDia(item.r) ? "✓ Aprovado na entrevista: ir para o teste prático (CPF já verificado)" : "✓ Aprovado na entrevista: ir para a verificação de CPF", "bom"], ["reprova_entrevista", `✕ Reprovado na entrevista (bloqueia ${T.MESES_BLOQUEIO} meses)`, "ruim"]] };
+    if (e === "teste") return { botoes: [["aprova_teste", "✓ Aprovado no teste prático: ir para a documentação", "bom"], ["banco", "★ Aprovado, sem vaga agora: guardar no Banco de Talentos", "neutro"], ["reprova_teste", "✕ Reprovado no teste prático (sai da seleção)", "ruim"]] };
     if (e === "banco") return { aviso: "Aprovado na seleção e guardado para futuras vagas.", botoes: [["documentacao", "Chamar para a vaga: iniciar documentação (FORM 26)", "primario"]] };
     if (e === "documentacao") {
       const pr = T.progressoDocs(rascunho.get(item.id) ?? item.r.docs);
@@ -662,7 +664,7 @@
     const ordem = { documentacao: 0, aprovado: 1, contratado: 2 };
     const gente = daUgb().filter((x) => ["aprovado", "documentacao"].includes(etapaVista(x)) || (etapaVista(x) === "contratado" && !T.progressoDocs(x.r.docs).completo))
       .sort((a, b) => ordem[etapaVista(a)] - ordem[etapaVista(b)] || a.r.cand.nome.localeCompare(b.r.cand.nome, "pt-BR"));
-    const antes = daUgb().filter((x) => ["teste", "entrevista", "verificacao", "triagem", "liberado"].includes(etapaVista(x)));
+    const antes = daUgb().filter((x) => ["teste", "verificacao", "entrevista", "triagem", "liberado"].includes(etapaVista(x)));
     const kpi = (id, rot, n, sub) => `<div><span>${rot}</span><b id="${id}">${n}</b><small>${sub}</small></div>`;
     content.innerHTML = `
       ${msg ? `<div class="card bt-msg">${msg}</div>` : ""}
@@ -1000,7 +1002,7 @@
       <div class="bt-qr-box bt-ck-box" role="dialog" aria-label="Checklist de documentação">
         <button type="button" class="bt-fechar" id="bt-ck-fechar" aria-label="Fechar">✕</button>
         <div class="card-title">📋 Checklist de documentação para admissão · FORM 26</div>
-        <p class="footnote">O checklist de cada candidato fica na ficha dele. Ele abre na etapa <b>Documentação</b>, que vem depois de aprovado no teste prático ("Iniciar documentação de admissão").</p>
+        <p class="footnote">O checklist de cada candidato fica na ficha dele. Ele abre na etapa <b>Documentação</b>, que começa assim que ele é aprovado no teste prático.</p>
         <div class="bt-ck-tit">Candidatos em documentação</div>
         ${emDoc.length ? `<div class="bt-ck-lista">${emDoc.map((x) => { const pr = T.progressoDocs(x.r.docs), pz = prazoDocs(x.r.docs), doc = etapaVista(x) === "documentacao"; return `
           <button type="button" class="bt-ck-cand" data-id="${x.id}">
@@ -1028,22 +1030,22 @@
     const dataIso = data ? new Date(data).toISOString() : null;
     const agora = new Date().toISOString();
     const passo = {
-      verificacao: (s) => { s.etapa = "verificacao"; delete s.bloqueado_ate; delete s.motivo_bloqueio; },
-      entrevista: (s) => { s.etapa = "entrevista"; s.entrevista_em = dataIso; delete s.bloqueado_ate; delete s.motivo_bloqueio; },
-      libera_cpf: (s) => { s.etapa = "entrevista"; s.entrevista_em = dataIso; },
+      entrevista: (s) => { s.etapa = "entrevista"; s.entrevista_em = dataIso; delete s.entrevista_ok; delete s.bloqueado_ate; delete s.motivo_bloqueio; },
+      cpf_ok: (s) => { s.etapa = "teste"; s.teste_em = dataIso; },
+      libera_cpf: (s) => { s.etapa = "teste"; s.teste_em = dataIso; },
       reprova_cpf: (s) => { s.etapa = "bloqueado"; s.motivo_bloqueio = "cpf"; s.bloqueado_ate = T.somaMeses(agora, T.MESES_BLOQUEIO); },
       banco: (s) => { s.etapa = "banco"; },
       reativar: (s) => { s.etapa = item.r.desistencia?.etapa || "triagem"; },
-      aprova_entrevista: (s) => { s.etapa = "teste"; s.teste_em = dataIso; },
+      aprova_entrevista: (s) => { s.entrevista_ok = true; s.etapa = cpfEmDia(item.r) ? "teste" : "verificacao"; },
       reprova_entrevista: (s) => { s.etapa = "bloqueado"; s.motivo_bloqueio = "entrevista"; s.bloqueado_ate = T.somaMeses(agora, T.MESES_BLOQUEIO); },
-      aprova_teste: (s) => { s.etapa = "aprovado"; },
+      aprova_teste: (s) => { s.etapa = "documentacao"; },
       reprova_teste: (s) => { s.etapa = "eliminado"; },
       documentacao: (s) => { s.etapa = "documentacao"; },
       contratado: (s) => { s.etapa = "contratado"; },
       contratado_pend: (s) => { s.etapa = "contratado"; },
     }[k];
-    const textoObs = [k === "verificacao" ? "Verificação de CPF iniciada" : k === "libera_cpf" ? "Verificação de CPF: liberado na análise humana" : k === "reprova_cpf" ? "Verificação de CPF: reprovado na análise humana" : k === "banco" ? "Aprovado – guardado no Banco de Talentos" : k === "reativar" ? "Processo retomado após desistência" : k === "aprova_entrevista" ? "Aprovado na entrevista" : k === "reprova_entrevista" ? "Reprovado na entrevista" : k === "aprova_teste" ? "Aprovado no teste prático" : k === "reprova_teste" ? "Reprovado no teste prático" : k === "documentacao" ? "Documentação de admissão iniciada" : k === "contratado_pend" ? `Contratado com pendências: ${T.progressoDocs(item.r.docs).faltam.map((d) => d.rot).join("; ")}` : "",
-      dataIso ? `agendado para ${dataHoraBR(dataIso)}` : "", obs].filter(Boolean).join(" · ");
+    const textoObs = [k === "cpf_ok" ? "Verificação de CPF: nada consta" : k === "libera_cpf" ? "Verificação de CPF: liberado na análise humana" : k === "reprova_cpf" ? "Verificação de CPF: reprovado na análise humana" : k === "banco" ? "Aprovado – guardado no Banco de Talentos" : k === "reativar" ? "Processo retomado após desistência" : k === "aprova_entrevista" ? "Aprovado na entrevista" : k === "reprova_entrevista" ? "Reprovado na entrevista" : k === "aprova_teste" ? "Aprovado no teste prático" : k === "reprova_teste" ? "Reprovado no teste prático" : k === "documentacao" ? "Documentação de admissão iniciada" : k === "contratado_pend" ? `Contratado com pendências: ${T.progressoDocs(item.r.docs).faltam.map((d) => d.rot).join("; ")}` : "",
+      dataIso && k !== "aprova_entrevista" ? `agendado para ${dataHoraBR(dataIso)}` : "", obs].filter(Boolean).join(" · ");
     if (k === "contratado_pend" && rascunho.has(item.id)) { msg = "⚠ Salve a documentação antes de marcar como contratado."; return render(); }
     const ent = rascunhoEnt.get(item.id); // entrevista digitada e ainda não salva vai junto
     await salvar(item, (n) => {
@@ -1052,7 +1054,7 @@
       // começa o checklist com o que já se sabe: teste prático aprovado e currículo recebido
       if (k === "libera_cpf" || k === "reprova_cpf") { n.verificacao = { ...(n.verificacao || {}), decisao: k === "libera_cpf" ? "liberado" : "reprovado", decisao_por: session.nome, decisao_em: agora, decisao_obs: obs }; n.verificacao.parecer = T.situacaoCpf(n.verificacao).parecer; }
       if (k === "reativar") delete n.desistencia;
-      if (k === "documentacao") n.docs = { dados: {}, ...n.docs, itens: { teste_pratico: "conferido", ...(item.tem_cv ? { curriculo: "entregue" } : {}), cnh: "na", ...n.docs?.itens } };
+      if (k === "documentacao" || k === "aprova_teste") n.docs = { dados: {}, ...n.docs, itens: { teste_pratico: "conferido", ...(item.tem_cv ? { curriculo: "entregue" } : {}), cnh: "na", ...n.docs?.itens } };
     }, "", () => { if (ent) limparRascunho(item); entAberta.delete(item.id); });
   }
 

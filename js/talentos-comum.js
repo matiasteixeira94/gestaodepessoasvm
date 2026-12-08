@@ -230,15 +230,16 @@ window.TALENTOS = (() => {
   const SETORES = ["INFRA", "UDE", "PRODUÇÃO", "GESTÃO"];
 
   // ---------- status do processo seletivo ----------
-  // triagem -> verificação de CPF -> entrevista -> teste -> aprovado -> documentação -> contratado
+  // triagem -> entrevista -> verificação de CPF -> teste -> documentação -> contratado
+  // ("aprovado" deixou de ser etapa em 08/12: ficha que ainda está nela conta como documentação)
   // reprovado na verificação de CPF ou na entrevista -> bloqueado por 6 meses
   // reprovado no teste prático -> eliminado (não participa mais)
   // aprovado sem vaga agora -> "Aprovado – Banco de Talentos" (pode ser chamado depois)
   // qualquer etapa em aberto -> "Desistiu" (data, motivo, etapa, observações)
   const ETAPAS = {
     triagem: { rot: "Em triagem", cor: "#3B6FB6" },
-    verificacao: { rot: "Verificação de CPF", cor: "#2F7F8F" },
     entrevista: { rot: "Entrevista", cor: "#D08A1E" },
+    verificacao: { rot: "Verificação de CPF", cor: "#2F7F8F" },
     teste: { rot: "Teste prático", cor: "#7A4FB0" },
     aprovado: { rot: "Aprovado", cor: "#2E9E5B" },
     banco: { rot: "Aprovado – Banco de Talentos", cor: "#0E7C66" },
@@ -251,8 +252,8 @@ window.TALENTOS = (() => {
   };
   // Fases (pedido de 04/12: separar candidatos por etapa de entrevista e de contratação)
   const FASES = {
-    entrevista: { rot: "Fase de entrevista", etapas: ["triagem", "liberado", "verificacao", "entrevista", "teste"] },
-    contratacao: { rot: "Fase de contratação", etapas: ["aprovado", "banco", "documentacao", "contratado"] },
+    entrevista: { rot: "Fase de entrevista", etapas: ["triagem", "liberado", "entrevista", "verificacao", "teste"] },
+    contratacao: { rot: "Fase de contratação", etapas: ["documentacao", "banco", "contratado"] },
   };
   const MOTIVOS_DESISTENCIA = ["Salário / benefícios", "Distância / transporte", "Aceitou outra proposta", "Não compareceu", "Sem retorno / não atende", "Motivos pessoais / familiares", "Horário / escala", "Não aceitou a função", "Outro"];
 
@@ -361,7 +362,7 @@ window.TALENTOS = (() => {
   const MESES_BLOQUEIO = 6;
   const somaMeses = (iso, n) => { const d = new Date(iso); d.setMonth(d.getMonth() + n); return d.toISOString(); };
   // Etapa mostrada: bloqueio vencido vira "liberado".
-  const etapaAtual = (r) => (r.status?.etapa === "bloqueado" && r.status.bloqueado_ate && new Date(r.status.bloqueado_ate) <= new Date() ? "liberado" : r.status?.etapa ?? "triagem");
+  const etapaAtual = (r) => (r.status?.etapa === "aprovado" ? "documentacao" : r.status?.etapa === "bloqueado" && r.status.bloqueado_ate && new Date(r.status.bloqueado_ate) <= new Date() ? "liberado" : r.status?.etapa ?? "triagem");
   // Mesma pessoa em envios diferentes: CPF, telefone (8 últimos dígitos) ou e-mail.
   const chavesPessoa = (c) => [
     c.cpf && String(c.cpf).replace(/\D/g, "").length === 11 ? `cpf:${String(c.cpf).replace(/\D/g, "")}` : null,
