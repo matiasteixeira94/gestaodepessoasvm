@@ -1,0 +1,17 @@
+{
+  "name": "Gestão de Pessoas — Viana & Moura Construções",
+  "short_name": "Gestão de Pessoas",
+  "description": "Banco de Talentos: currículos, triagem e processo seletivo.",
+  "start_url": "inicio.html",
+  "scope": ".",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F4E7C9",
+  "theme_color": "#A23A3E",
+  "lang": "pt-BR",
+  "icons": [
+    { "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

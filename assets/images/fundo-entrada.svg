@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" role="img" aria-label="">
+  <!-- Fundo geométrico das telas de entrada (login, seletor de gestão, seletor de
+       cidade), estilo facetado inspirado em referências de identidade visual da
+       empresa (2026-08-30), no lugar da foto de equipe/obra de antes: a
+       ferramenta deixou de ser só "Produção" e agora é o portal pra Gestão
+       Executiva, Regional e Industrial, então o fundo virou uma peça gráfica
+       neutra da marca em vez de uma foto de um canteiro específico. Paleta
+       igual à do design system (accent/accent-strong/gold/gold-soft de
+       css/styles.css), com dois tons extra (marrom bem escuro e laranja
+       queimado) só pro degradê das facetas; SVG externo não lê custom
+       properties do host, por isso os hex estão fixos aqui, sem var(). -->
+  <rect width="1600" height="900" fill="#A23A3E" />
+
+  <!-- Faixa 1: canto superior-esquerdo até inferior-direito -->
+  <g fill-opacity="0.92">
+    <polygon points="-63,164 247,334 373,106 63,-64" fill="#4A1518" />
+    <polygon points="247,334 557,504 683,276 373,106" fill="#7E2C2F" />
+    <polygon points="557,504 867,674 993,446 683,276" fill="#C98A1F" />
+    <polygon points="867,674 1177,844 1303,616 993,446" fill="#F6E4B8" />
+    <polygon points="1177,844 1487,1014 1613,786 1303,616" fill="#C9711F" />
+  </g>
+
+  <!-- Faixa 2: canto inferior-esquerdo até superior-direito (cruza a Faixa 1, mesmo motivo em X do logotipo/identidade) -->
+  <g fill-opacity="0.92">
+    <polygon points="61,1015 381,845 259,615 -61,785" fill="#F6E4B8" />
+    <polygon points="381,845 701,675 579,445 259,615" fill="#C98A1F" />
+    <polygon points="701,675 1021,505 899,275 579,445" fill="#7E2C2F" />
+    <polygon points="1021,505 1341,335 1219,105 899,275" fill="#C9711F" />
+    <polygon points="1341,335 1661,165 1539,-65 1219,105" fill="#4A1518" />
+  </g>
+
+  <!-- Marca (espigas trançadas), versão reversa em dourado: mesmo desenho do
+       LOGO_MARK_SVG em js/app.js, só reposicionado/escalado pro canto
+       superior-direito, como nas referências de capa da empresa. -->
+  <g transform="translate(1350,80) scale(1.4)" fill="#F6E4B8">
+    <line x1="36" y1="48" x2="36" y2="60" stroke="#F6E4B8" stroke-width="1.6" stroke-linecap="round" />
+    <line x1="80" y1="3" x2="80" y2="11" stroke="#F6E4B8" stroke-width="1.6" stroke-linecap="round" />
+    <polygon points="23,64 36,72 36,94 23,86" />
+    <polygon points="36,72 49,64 49,86 36,94" />
+    <polygon points="23,89 36,97 36,119 23,111" />
+    <polygon points="36,97 49,89 49,111 36,119" />
+    <polygon points="23,114 36,122 36,144 23,136" />
+    <polygon points="36,122 49,114 49,136 36,144" />
+    <polygon points="23,139 36,147 36,169 23,161" />
+    <polygon points="36,147 49,139 49,161 36,169" />
+    <polygon points="67,14 80,22 80,44 67,36" />
+    <polygon points="80,22 93,14 93,36 80,44" />
+    <polygon points="67,39 80,47 80,69 67,61" />
+    <polygon points="80,47 93,39 93,61 80,69" />
+    <polygon points="67,64 80,72 80,94 67,86" />
+    <polygon points="80,72 93,64 93,86 80,94" />
+    <polygon points="67,89 80,97 80,119 67,111" />
+    <polygon points="80,97 93,89 93,111 80,119" />
+    <polygon points="67,114 80,122 80,144 67,136" />
+    <polygon points="80,122 93,114 93,136 80,144" />
+    <polygon points="67,139 80,147 80,169 67,161" />
+    <polygon points="80,147 93,139 93,161 80,169" />
+  </g>
+</svg>

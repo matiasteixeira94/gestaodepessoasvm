@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Entrar · Gestão de Pessoas</title>
+<link rel="stylesheet" href="css/styles.css" />
+<link rel="manifest" href="manifest.json" />
+<meta name="theme-color" content="#A23A3E" />
+<link rel="icon" type="image/png" sizes="512x512" href="assets/icons/icon-512.png" />
+<link rel="apple-touch-icon" href="assets/icons/icon-192.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="Gestão de Pessoas" />
+<style>
+  html, body { height: 100%; }
+
+  .login-hero {
+    position: relative; min-height: 100vh; overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+    padding: 24px;
+    background: #A23A3E url("assets/images/fundo-entrada.svg") center / cover no-repeat;
+  }
+
+  .login-title {
+    position: relative; z-index: 1;
+    font-family: var(--font-display); font-weight: 700; color: #FBF1E3;
+    font-size: clamp(30px, 5vw, 46px); letter-spacing: 0.01em; margin-bottom: 22px; text-align: center;
+    text-shadow: 0 2px 14px rgba(0,0,0,0.4);
+  }
+  .login-wrap { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; }
+
+  .login-card {
+    width: 100%; max-width: 380px;
+    background: var(--surface-raised); border-radius: 18px;
+    box-shadow: 0 24px 60px rgba(30, 14, 12, 0.28);
+    padding: 36px 32px 30px;
+    display: flex; flex-direction: column; align-items: center; gap: 22px;
+  }
+  .login-logo { width: 148px; height: auto; }
+  .login-form { width: 100%; display: flex; flex-direction: column; gap: 12px; }
+  .login-field {
+    width: 100%; padding: 13px 14px; border-radius: 10px;
+    border: 1px solid var(--border-strong); background: var(--page);
+    color: var(--ink); font-size: 14.5px; font-family: inherit; text-align: left;
+  }
+  .login-field:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .login-field-wrap { position: relative; width: 100%; }
+  .login-field-wrap .login-field { padding-right: 42px; }
+  .login-toggle-senha {
+    position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+    width: 32px; height: 32px; display: flex; align-items: center; justify-content: center;
+    background: none; border: none; cursor: pointer; color: var(--ink-muted); padding: 0;
+  }
+  .login-toggle-senha:hover { color: var(--ink); }
+  .login-toggle-senha svg { width: 18px; height: 18px; }
+  .login-error {
+    font-size: 12.5px; color: var(--status-critical); text-align: center;
+    min-height: 16px;
+  }
+  .login-submit {
+    width: 100%; padding: 13px 14px; margin-top: 6px; border: none; border-radius: 10px;
+    background: var(--accent); color: var(--accent-ink); font-size: 15px; font-weight: 700;
+    cursor: pointer; transition: background 0.12s ease;
+  }
+  .login-submit:hover { background: var(--accent-strong); }
+  .login-submit:disabled { opacity: 0.6; cursor: default; }
+  .login-forgot {
+    font-size: 12.5px; color: var(--accent); text-align: center; background: none; border: none;
+    cursor: pointer; font-family: inherit; padding: 2px;
+  }
+  .login-forgot:hover { text-decoration: underline; }
+  .login-hint {
+    font-size: 11.5px; color: var(--ink-muted); text-align: center; max-width: 300px;
+    min-height: 14px;
+  }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+  <div class="login-hero">
+    <div class="login-wrap">
+      <h1 class="login-title">Gestão de Pessoas</h1>
+      <div class="login-card">
+        <img class="login-logo" src="assets/images/logo-viana-moura.png" alt="Viana &amp; Moura Construções" />
+
+      <form class="login-form" id="login-form" autocomplete="off">
+        <input class="login-field" id="login-usuario" type="text" placeholder="Usuário" autocomplete="username" required />
+        <div class="login-field-wrap">
+          <input class="login-field" id="login-senha" type="password" placeholder="Senha" autocomplete="current-password" required />
+          <button class="login-toggle-senha" id="toggle-senha" type="button" tabindex="-1" aria-label="Mostrar senha">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8Z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
+        </div>
+        <div class="login-error" id="login-error"></div>
+        <button class="login-submit" id="login-submit" type="submit">Entrar</button>
+      </form>
+
+        <button class="login-forgot" id="login-esqueci" type="button">Esqueci minha senha</button>
+        <div class="login-hint" id="login-hint"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/app.js"></script>
+  <script>
+    "use strict";
+    if (GP.getSession()) window.location.href = "banco-talentos.html";
+
+    const passoSenha = document.getElementById("login-form");
+    const erroSenha = document.getElementById("login-error");
+    const botaoSenha = document.getElementById("login-submit");
+
+    const ICON_OLHO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8Z"/><circle cx="12" cy="12" r="3"/></svg>';
+    const ICON_OLHO_FECHADO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.9 4.24A9.1 9.1 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><path d="M6.61 6.61A18.5 18.5 0 0 0 1 12s4 8 11 8a9.26 9.26 0 0 0 5.39-1.61"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+    const campoSenha = document.getElementById("login-senha");
+    const botaoToggleSenha = document.getElementById("toggle-senha");
+    botaoToggleSenha.addEventListener("click", () => {
+      const mostrar = campoSenha.type === "password";
+      campoSenha.type = mostrar ? "text" : "password";
+      botaoToggleSenha.innerHTML = mostrar ? ICON_OLHO_FECHADO : ICON_OLHO;
+      botaoToggleSenha.setAttribute("aria-label", mostrar ? "Ocultar senha" : "Mostrar senha");
+    });
+
+    passoSenha.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      erroSenha.textContent = "";
+      botaoSenha.disabled = true;
+      const usuario = document.getElementById("login-usuario").value;
+      const senha = document.getElementById("login-senha").value;
+      try {
+        const resposta = await fetch("/api/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ usuario, senha }),
+        });
+        const dados = await resposta.json().catch(() => ({}));
+        if (!resposta.ok) { erroSenha.textContent = dados.erro || "Usuário ou senha inválidos."; return; }
+        const session = { usuario: dados.usuario, nome: dados.nome };
+        GP.setSession(session);
+        window.location.href = "banco-talentos.html";
+      } catch {
+        erroSenha.textContent = "Falha de conexão. Tente novamente.";
+      } finally {
+        botaoSenha.disabled = false;
+      }
+    });
+
+    document.getElementById("login-esqueci").addEventListener("click", () => {
+      document.getElementById("login-hint").textContent = "Fale com o gerente de UGB (Alisson Matias) para redefinir sua senha.";
+    });
+  </script>
+</body>
+</html>

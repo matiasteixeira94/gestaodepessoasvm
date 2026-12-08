@@ -1,0 +1,8 @@
+.vercel
+.claude
+node_modules
+__pycache__/
+.env*
+.talentos_senha
+chave*.json
+/gestaodepessoasvm.git

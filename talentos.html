@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Banco de Talentos · envio de currículo (link do QR code). Página avulsa, sem login: o candidato só envia; os dados saem do celular já cifrados (js/talentos-comum.js) e só o RH, com a senha, consegue ler em banco-talentos.html. -->
+<title>Trabalhe na Viana &amp; Moura · Envie seu currículo</title>
+<meta name="theme-color" content="#7E2C2F">
+<link rel="icon" type="image/png" sizes="512x512" href="assets/icons/icon-512.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap">
+<style>
+:root {
+  --bg: #F4E7C9; --surface: #FFFCF4; --line: #E8D5BE; --line-strong: #D9BCAE;
+  --ink: #2B1414; --muted: #6B4038; --faint: #9C7A63;
+  --brand: #7E2C2F; --brand-2: #A23A3E; --brand-soft: #F1DAD2; --brand-ink: #FFF7EC; --gold: #F6E4B8;
+  --good: #1F7A1F; --good-bg: #E3F3E3; --bad: #B23A3A; --bad-bg: #FBE7E6;
+  --f-display: "Barlow Semi Condensed", "Bahnschrift", "Arial Narrow", sans-serif;
+  --f-body: "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --bg: #241012; --surface: #2E1618; --line: #46282A; --line-strong: #5A3436;
+  --ink: #F3E7D6; --muted: #D9BCAE; --faint: #B39E94; --brand-2: #E2777B; --brand-soft: #46282A;
+  --good: #6CCB6C; --good-bg: #1F3326; --bad: #F07A72; --bad-bg: #40211F; color-scheme: dark } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--f-body); -webkit-text-size-adjust: 100%; }
+button, input, select, textarea { font: inherit; color: inherit; }
+.topo { background: linear-gradient(140deg, #6E2528, #A23A3E 75%); color: var(--brand-ink); padding: 26px 18px 30px; }
+.topo-in, main { max-width: 600px; margin: 0 auto; }
+.marca { font-size: 12px; font-weight: 700; letter-spacing: .16em; color: var(--gold); }
+.topo h1 { font-family: var(--f-display); font-size: 34px; line-height: 1.05; margin: 8px 0 6px; }
+.topo p { margin: 0; opacity: .88; font-size: 15px; line-height: 1.45; }
+main { padding: 0 14px 40px; margin-top: -16px; }
+.bloco { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 18px 16px; margin-bottom: 14px; box-shadow: 0 2px 10px rgba(80, 30, 20, .06); }
+.bloco h2 { font-family: var(--f-display); font-size: 21px; margin: 0 0 12px; display: flex; align-items: center; gap: 10px; }
+.bloco h2 .n { width: 26px; height: 26px; border-radius: 50%; background: var(--brand); color: var(--brand-ink); font-size: 14px; display: grid; place-items: center; flex: none; }
+label.campo { display: block; margin-bottom: 12px; }
+label.campo > span { display: block; font-size: 13.5px; font-weight: 600; color: var(--muted); margin-bottom: 5px; }
+label.campo > span em { color: var(--bad); font-style: normal; }
+input[type=text], input[type=tel], input[type=email], input[type=date], select, textarea {
+  width: 100%; padding: 12px 13px; border-radius: 11px; border: 1.5px solid var(--line-strong); background: var(--bg); font-size: 16px; }
+input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand-2); outline-offset: 0; border-color: transparent; }
+textarea { min-height: 84px; resize: vertical; }
+.dupla { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.exp { display: grid; grid-template-columns: 1fr 150px; gap: 8px 10px; align-items: center; font-size: 14.5px; padding: 8px 0; border-bottom: 1px dashed var(--line); }
+.exp:last-child { border-bottom: 0; }
+.exp select { padding: 9px 10px; font-size: 14.5px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { display: inline-flex; align-items: center; gap: 7px; padding: 9px 12px; border-radius: 99px; border: 1.5px solid var(--line-strong); background: var(--bg); font-size: 14px; cursor: pointer; }
+.chip input { accent-color: var(--brand); width: 17px; height: 17px; margin: 0; }
+.chip:has(input:checked) { border-color: var(--brand-2); background: var(--brand-soft); font-weight: 600; }
+.arquivo { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 30px 14px; border: 2px dashed var(--line-strong); border-radius: 14px; text-align: center; cursor: pointer; background: var(--bg); }
+.arquivo b { font-size: 15.5px; }
+.arquivo small { color: var(--faint); }
+.arquivo.ok { border-color: var(--good); background: var(--good-bg); }
+.arquivo input { display: none; }
+.arq-icone { font-size: 40px; line-height: 1; }
+.lgpd { margin-top: 4px; }
+.lgpd { display: flex; gap: 10px; font-size: 13.5px; line-height: 1.45; color: var(--muted); }
+.lgpd input { accent-color: var(--brand); width: 20px; height: 20px; flex: none; margin-top: 1px; }
+.enviar { width: 100%; padding: 16px; border: 0; border-radius: 14px; background: var(--brand); color: var(--brand-ink); font-family: var(--f-display); font-size: 21px; font-weight: 700; cursor: pointer; }
+.enviar:disabled { opacity: .6; cursor: wait; }
+.erro { background: var(--bad-bg); color: var(--bad); border-radius: 12px; padding: 12px 14px; font-weight: 600; margin-bottom: 12px; }
+.fim { text-align: center; padding: 34px 18px; }
+.fim .ok { width: 76px; height: 76px; border-radius: 50%; background: var(--good-bg); color: var(--good); font-size: 42px; display: grid; place-items: center; margin: 0 auto 14px; }
+.fim h2 { font-family: var(--f-display); font-size: 28px; margin: 0 0 8px; }
+.fim p { color: var(--muted); line-height: 1.5; }
+.rodape { text-align: center; font-size: 12px; color: var(--faint); margin-top: 18px; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+  <header class="topo"><div class="topo-in">
+    <div class="marca">VIANA &amp; MOURA CONSTRUÇÕES</div>
+    <h1>Trabalhe com a gente</h1>
+    <p>Mande seu currículo para o nosso Banco de Talentos. É rapidinho: pode ser o PDF ou uma foto do currículo tirada no celular.</p>
+  </div></header>
+  <main id="principal"><p style="padding:20px 4px;">Carregando…</p></main>
+  <script src="js/talentos-comum.js"></script>
+  <script src="js/talentos-envio.js"></script>
+</body>
+</html>

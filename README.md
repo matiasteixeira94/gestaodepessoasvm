@@ -1,0 +1,19 @@
+# Gestão de Pessoas · Viana & Moura
+
+Banco de Talentos: currículos pelo QR code, triagem por função de obra e processo seletivo.
+
+- `inicio.html`: login
+- `banco-talentos.html`: tela do RH (pede também a senha do Banco de Talentos)
+- `talentos.html`: formulário público do QR code
+- `api/`: funções da Vercel
+
+## Variáveis na Vercel
+
+| Variável | Para quê |
+|---|---|
+| `GITHUB_TOKEN` | ler e gravar os currículos cifrados (Contents: read and write no repositório de dados) |
+| `EXTRANET_CLIENT_SECRET` | login com usuário do Extranet |
+| `USUARIOS_JSON` | contas locais (formato em `api/_usuarios.js`) |
+| `TALENTOS_REPO`, `TALENTOS_BRANCH` | opcionais: onde os dados ficam (padrão em `api/_github.js`) |
+
+Os currículos não ficam neste repositório. Nunca apontar `TALENTOS_REPO` para um repositório público.

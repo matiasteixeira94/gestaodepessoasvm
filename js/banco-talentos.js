@@ -1,0 +1,916 @@
+"use strict";
+// CA-01 · Gestão · Banco de Talentos (pedido do usuário em 2026-12-03).
+// Currículos chegam pelo QR code (talentos.html) ou pelo RH; a tela faz a
+// triagem (função de obra mais adequada, js/talentos-comum.js) e acompanha o
+// processo: triagem -> entrevista -> teste prático -> aprovado/contratado.
+// Regras do usuário:
+//   - reprovou na ENTREVISTA: bloqueado para nova entrevista por 6 meses;
+//   - reprovou no TESTE PRÁTICO: não participa mais de seleção.
+// As regras valem para a PESSOA (mesmo CPF, telefone ou e-mail em outro envio).
+// Tudo cifrado; a tela pede a senha do Banco de Talentos (não é a do login).
+(async function () {
+  const session = GP.renderShell({ activeKey: "bancoTalentos", eyebrow: "Gestão · CA-01", title: "Banco de Talentos" });
+  if (!session) return;
+  const T = window.TALENTOS;
+  const content = document.getElementById("gp-content");
+  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const dataBR = (iso) => (iso ? new Date(iso).toLocaleDateString("pt-BR") : "—");
+  const dataHoraBR = (iso) => (iso ? new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—");
+  const idade = (n) => { if (!n) return null; const d = new Date(`${n}T12:00:00`), h = new Date(); let a = h.getFullYear() - d.getFullYear(); if (h < new Date(h.getFullYear(), d.getMonth(), d.getDate())) a--; return a > 13 && a < 90 ? a : null; };
+  const LINK_PUBLICO = `${location.origin}/talentos.html`;
+
+  let acesso = null, itens = [], aberto = null, msg = "";
+  const rascunho = new Map(); // id -> docs em edição (checklist FORM 26), até clicar em Salvar
+  const rascunhoAberto = new Set(); // fichas com o checklist aberto (pra não fechar ao marcar um item)
+  const st = { busca: "", funcao: "", etapa: "", ordem: "recentes", fase: "", de: "", ate: "" };
+  const dinheiro = (v) => (v === "" || v == null || isNaN(Number(v)) ? "—" : Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
+  const hojeIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  // filtro por data de envio (pedido de 04/12): vale para indicadores, painel, andamento e lista
+  const noPeriodo = (x) => { const d = new Date(x.criado_em); return (!st.de || d >= new Date(`${st.de}T00:00:00`)) && (!st.ate || d <= new Date(`${st.ate}T23:59:59`)); };
+
+  // ---------- senha ----------
+  async function entrar() {
+    try { acesso = await T.abrir(); } catch { T.sair(); acesso = null; }
+    if (acesso) return carregar();
+    let semChave = false;
+    try { await T.chave(); } catch { semChave = true; }
+    content.innerHTML = semChave
+      ? `<div class="card"><p class="footnote">O Banco de Talentos ainda não foi configurado (falta a chave de criptografia).</p></div>`
+      : `<form class="card bt-senha" id="bt-senha" autocomplete="off">
+          <div class="bt-senha-icone">🔒</div>
+          <div class="card-title">Banco de Talentos · acesso restrito</div>
+          <p class="footnote">Os currículos têm dados pessoais e ficam criptografados. Digite a senha do Banco de Talentos.</p>
+          <input type="password" class="select" id="bt-senha-campo" placeholder="Senha" aria-label="Senha" />
+          <button type="submit" class="btn btn-primary">Entrar</button>
+          <p class="footnote bt-erro" id="bt-senha-erro" hidden>Senha incorreta.</p>
+        </form>`;
+    if (semChave) return;
+    const campo = document.getElementById("bt-senha-campo");
+    campo.focus();
+    document.getElementById("bt-senha").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = e.target.querySelector("button"); btn.disabled = true; btn.textContent = "Abrindo…";
+      try { acesso = await T.abrir(campo.value); carregar(); }
+      catch { document.getElementById("bt-senha-erro").hidden = false; campo.select(); btn.disabled = false; btn.textContent = "Entrar"; }
+    });
+  }
+
+  async function carregar() {
+    content.innerHTML = `<p class="footnote">Abrindo os currículos…</p>`;
+    try {
+      // lista em páginas (api/talentos.js): a resposta da Vercel vai só até 4,5 MB
+      const brutos = [];
+      let apos = "";
+      do {
+        const p = await T.api({ o: "lista", apos });
+        brutos.push(...p.itens); apos = p.proximo;
+        if (apos) content.innerHTML = `<p class="footnote">Abrindo os currículos… ${brutos.length} de ${p.total}</p>`;
+      } while (apos);
+      itens = await Promise.all(brutos.map(async (b) => {
+        try {
+          const r = await T.decifrar(b, acesso.priv);
+          // funções trocadas em 04/12: triagem antiga (ou sem triagem) é refeita na memória com a lista nova
+          if (!r.triagem || !T.FUNCOES.some((f) => f.k === r.triagem.sugerida)) r.triagem = T.triar(r.cand, r.texto_cv || "");
+          return { id: b.id, sha: b.sha, criado_em: b.criado_em, tem_cv: b.tem_cv, r };
+        }
+        catch { return { id: b.id, sha: b.sha, criado_em: b.criado_em, ilegivel: true }; }
+      }));
+      render();
+    } catch (e) {
+      content.innerHTML = `<div class="card"><p class="footnote">Não consegui carregar os currículos (${esc(e.message)}). <button class="btn" id="bt-tentar">Tentar de novo</button></p></div>`;
+      document.getElementById("bt-tentar").onclick = carregar;
+    }
+  }
+
+  // ---------- regras por pessoa ----------
+  // Junta envios da mesma pessoa e devolve a restrição mais forte entre eles.
+  function restricao(item) {
+    const ch = new Set(T.chavesPessoa(item.r.cand));
+    const mesmos = itens.filter((x) => !x.ilegivel && T.chavesPessoa(x.r.cand).some((k) => ch.has(k)));
+    const elim = mesmos.find((x) => x.r.status?.etapa === "eliminado");
+    if (elim) return { tipo: "eliminado", texto: `Reprovado no teste prático em ${dataBR(elim.r.status.historico.at(-1)?.em)}: não participa mais de seleção.`, outros: mesmos.length - 1 };
+    const bloq = mesmos.filter((x) => T.etapaAtual(x.r) === "bloqueado").sort((a, b) => new Date(b.r.status.bloqueado_ate) - new Date(a.r.status.bloqueado_ate))[0];
+    if (bloq) return { tipo: "bloqueado", ate: bloq.r.status.bloqueado_ate, texto: `Reprovado ${bloq.r.status.motivo_bloqueio === "cpf" ? "na verificação de CPF" : "na entrevista"}: só pode participar de nova seleção a partir de ${dataBR(bloq.r.status.bloqueado_ate)}.`, outros: mesmos.length - 1 };
+    return { tipo: null, outros: mesmos.length - 1 };
+  }
+  const etapaVista = (item) => {
+    const e = T.etapaAtual(item.r), rs = restricao(item);
+    if (rs.tipo === "eliminado" && e !== "eliminado" && e !== "contratado") return "eliminado";
+    if (rs.tipo === "bloqueado" && ["triagem", "liberado"].includes(e)) return "bloqueado";
+    return e;
+  };
+  const funcaoDe = (r) => r.funcao_definida || r.triagem?.sugerida;
+  const aderencia = (r) => r.triagem?.ranking?.find((x) => x.k === funcaoDe(r))?.pontos ?? 0;
+  const chipEtapa = (e, sub = "") => `<span class="bt-chip" style="--cor:${T.ETAPAS[e]?.cor ?? "#888"}">${esc(T.ETAPAS[e]?.rot ?? e)}</span>${sub ? `<small class="bt-chip-sub">${sub}</small>` : ""}`;
+  const subEtapa = (item) => {
+    const r = item.r, e = etapaVista(item);
+    if (e === "bloqueado") return `até ${dataBR(r.status?.etapa === "bloqueado" ? r.status.bloqueado_ate : restricao(item).ate)}`;
+    if (e === "entrevista" && r.status.entrevista_em) return dataHoraBR(r.status.entrevista_em);
+    if (e === "teste" && r.status.teste_em) return dataHoraBR(r.status.teste_em);
+    if (e === "documentacao") { const pr = T.progressoDocs(r.docs); return `${pr.ok}/${pr.total} documentos${prazoDocs(r.docs)?.vencido && !pr.completo ? " · prazo vencido" : ""}`; }
+    if (e === "verificacao") { const sc = T.situacaoCpf(r.verificacao); return sc.situacao === "ok" ? "nada consta" : sc.situacao === "analise" ? (r.verificacao?.decisao ? "análise concluída" : "⚠ análise humana") : "pendente"; }
+    if (e === "desistiu") return [r.desistencia?.motivo, r.desistencia?.em ? dataBR(`${r.desistencia.em}T12:00:00`) : ""].filter(Boolean).join(" · ");
+    if (e === "banco") { const h = r.status?.historico?.findLast?.((x) => x.etapa === "banco"); return h ? `desde ${dataBR(h.em)}` : ""; }
+    return "";
+  };
+
+  // prazo do FORM 26: documentos do candidato até 3 dias antes da admissão
+  function prazoDocs(docs) {
+    const adm = docs?.dados?.admissao;
+    if (!adm) return null;
+    const lim = new Date(`${adm}T23:59:00`); lim.setDate(lim.getDate() - 3);
+    return { limite: lim, vencido: lim < new Date() };
+  }
+
+  // ---------- andamento: quem está em cada etapa e o que mudou ----------
+  const COLUNAS = ["triagem", "verificacao", "entrevista", "teste", "aprovado", "documentacao", "contratado"];
+  function andamentoHtml(legiveis) {
+    const iniciais = (n) => n.split(" ").filter((p) => p.length > 2).slice(0, 2).map((p) => p[0]).join("");
+    const cols = COLUNAS.map((k) => {
+      const gente = legiveis.filter((x) => etapaVista(x) === k)
+        .sort((a, b) => new Date(b.r.status?.historico?.at(-1)?.em ?? b.criado_em) - new Date(a.r.status?.historico?.at(-1)?.em ?? a.criado_em));
+      const mostra = gente.slice(0, 6);
+      return `<div class="bt-col" style="--cor:${T.ETAPAS[k].cor}">
+        <div class="bt-col-cab"><span>${T.ETAPAS[k].rot}</span><b>${gente.length}</b></div>
+        ${mostra.map((x) => `<button type="button" class="bt-pessoa" data-id="${x.id}" title="Abrir ficha">
+            <span class="bt-avatar bt-avatar-p">${esc(iniciais(x.r.cand.nome))}</span>
+            <span class="bt-pessoa-txt"><b>${esc(x.r.cand.nome.split(" ").slice(0, 2).join(" "))}</b><small>${esc(T.rotFuncao(funcaoDe(x.r)))}${subEtapa(x) ? ` · ${esc(subEtapa(x))}` : ""}</small></span>
+          </button>`).join("") || `<p class="bt-col-vazia">ninguém</p>`}
+        ${gente.length > mostra.length ? `<button type="button" class="bt-col-mais" data-etapa="${k}">+ ${gente.length - mostra.length} — ver todos</button>` : ""}
+      </div>`;
+    }).join(`<span class="bt-seta" aria-hidden="true">›</span>`);
+    // mudanças de etapa nos últimos 30 dias
+    const movs = [];
+    legiveis.forEach((x) => {
+      const h = x.r.status?.historico || [];
+      h.forEach((ev, i) => {
+        const ant = i ? h[i - 1].etapa : null;
+        if (!ant || ant === ev.etapa || Date.now() - new Date(ev.em) > 30 * 864e5) return;
+        movs.push({ x, de: ant, para: ev.etapa, em: ev.em, por: ev.por });
+      });
+    });
+    movs.sort((a, b) => new Date(b.em) - new Date(a.em));
+    return `<div class="card bt-andamento">
+      <div class="section-head" style="margin-bottom:12px;"><h2>Andamento do processo</h2><span class="chip chip-neutral">quem está em cada etapa · clique no nome para abrir a ficha</span></div>
+      <div class="bt-colunas">${cols}</div>
+      <div class="bt-movs-tit">Movimentações recentes <small>(últimos 30 dias)</small></div>
+      ${movs.length ? `<ul class="bt-movs">${movs.slice(0, 12).map((m) => `<li>
+          <button type="button" class="bt-mov-nome" data-id="${m.x.id}">${esc(m.x.r.cand.nome)}</button>
+          <span class="bt-mov-etapas">${chipEtapa(m.de)}<i>→</i>${chipEtapa(m.para)}</span>
+          <small>${dataHoraBR(m.em)}${m.por ? ` · ${esc(m.por)}` : ""}</small></li>`).join("")}</ul>`
+        : `<p class="footnote">Nenhuma mudança de etapa nos últimos 30 dias.</p>`}
+    </div>`;
+  }
+
+  // ---------- painel gerencial (pedido de 04/12: itens 1, 5 e 8) ----------
+  const passouEntrevista = (x) => (x.r.status?.historico || []).some((h) => h.etapa === "teste" || (h.etapa === "bloqueado" && x.r.status?.motivo_bloqueio !== "cpf" && /entrevista/i.test(h.obs || "")));
+  const contratadoEm = (x) => (x.r.status?.historico || []).filter((h) => h.etapa === "contratado").at(-1)?.em;
+  function painelHtml(base) {
+    const n = base.length, pct = (q) => (n ? `${((q / n) * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%` : "—");
+    const conta = (ks) => base.filter((x) => ks.includes(etapaVista(x))).length;
+    const contratados = conta(["contratado"]), desist = conta(["desistiu"]), entrevistados = base.filter(passouEntrevista).length;
+    const status = [
+      ["Inscritos", n, "#3B6FB6", ""],
+      ["Em triagem", conta(["triagem", "liberado"]), T.ETAPAS.triagem.cor, "triagem"],
+      ["Em entrevista", conta(["verificacao", "entrevista", "teste"]), T.ETAPAS.entrevista.cor, "entrevista"],
+      ["Aprovados", conta(["aprovado"]), T.ETAPAS.aprovado.cor, "aprovado"],
+      ["Envio de documentação", conta(["documentacao"]), T.ETAPAS.documentacao.cor, "documentacao"],
+      ["Contratados", contratados, T.ETAPAS.contratado.cor, "contratado"],
+      ["Banco de talentos", conta(["banco"]), T.ETAPAS.banco.cor, "banco"],
+      ["Desistentes", desist, T.ETAPAS.desistiu.cor, "desistiu"],
+      ["Bloqueados / eliminados", conta(["bloqueado", "eliminado"]), T.ETAPAS.bloqueado.cor, "bloqueado"],
+    ];
+    // contratações por mês: últimos 12 meses (data em que foi marcado contratado)
+    const hoje = new Date(), meses = Array.from({ length: 12 }, (_, i) => { const d = new Date(hoje.getFullYear(), hoje.getMonth() - 11 + i, 1); return { k: `${d.getFullYear()}-${d.getMonth()}`, rot: d.toLocaleDateString("pt-BR", { month: "short" }).replace(".", ""), ano: d.getFullYear(), q: 0 }; });
+    base.forEach((x) => { const em = contratadoEm(x); if (!em || etapaVista(x) !== "contratado") return; const d = new Date(em), m = meses.find((mm) => mm.k === `${d.getFullYear()}-${d.getMonth()}`); if (m) m.q++; });
+    const maxM = Math.max(1, ...meses.map((m) => m.q));
+    const motivos = {}; base.filter((x) => etapaVista(x) === "desistiu").forEach((x) => { const m = x.r.desistencia?.motivo || "Sem motivo"; motivos[m] = (motivos[m] || 0) + 1; });
+    const etapasDesist = {}; base.filter((x) => etapaVista(x) === "desistiu").forEach((x) => { const e = x.r.desistencia?.etapa; if (e) etapasDesist[e] = (etapasDesist[e] || 0) + 1; });
+    return `<div class="card bt-painel">
+      <div class="section-head" style="margin-bottom:12px;"><h2>Painel gerencial</h2><span class="chip chip-neutral">${st.de || st.ate ? `enviados ${st.de ? `de ${dataBR(`${st.de}T12:00:00`)}` : ""} ${st.ate ? `até ${dataBR(`${st.ate}T12:00:00`)}` : ""}` : "todo o período"}</span></div>
+      <div class="bt-kpis">
+        <div><span>Inscritos</span><b>${n}</b><small>currículos no período</small></div>
+        <div><span>Entrevistados</span><b>${entrevistados}</b><small>${pct(entrevistados)} dos inscritos</small></div>
+        <div><span>Contratados</span><b>${contratados}</b><small>${pct(contratados)} dos inscritos</small></div>
+        <div><span>Desistentes</span><b>${desist}</b><small>${pct(desist)} de desistência</small></div>
+      </div>
+      <div class="bt-painel-grade">
+        <div>
+          <div class="bt-painel-tit">Candidatos por status <small>(quantidade e % dos inscritos)</small></div>
+          <table class="bt-status-tab"><tbody>${status.map(([rot, q, cor, et]) => `<tr${et ? ` class="bt-st-linha" data-etapa-painel="${et}" title="Filtrar a lista"` : ""}>
+            <td><span class="bt-st-dot" style="background:${cor}"></span>${rot}</td><td class="n">${q}</td>
+            <td class="bt-st-barra"><i style="width:${n ? (q / n) * 100 : 0}%; background:${cor}"></i></td><td class="n">${pct(q)}</td></tr>`).join("")}</tbody></table>
+        </div>
+        <div>
+          <div class="bt-painel-tit">Contratações por mês <small>(últimos 12 meses)</small></div>
+          <div class="bt-meses">${meses.map((m) => `<div class="bt-mes" title="${m.rot}/${m.ano}: ${m.q} contratação(ões)"><b>${m.q || ""}</b><i style="height:${(m.q / maxM) * 100}%"></i><span>${m.rot}</span></div>`).join("")}</div>
+          <div class="bt-painel-tit" style="margin-top:14px;">Desistências <small>${desist} no total · ${pct(desist)} dos inscritos</small></div>
+          ${desist ? `<div class="bt-desist-motivos">${Object.entries(motivos).sort((a, b) => b[1] - a[1]).map(([m, q]) => `<span><b>${q}</b> ${esc(m)}</span>`).join("")}</div>
+            <p class="footnote" style="margin:6px 0 0;">Etapa em que desistiram: ${Object.entries(etapasDesist).sort((a, b) => b[1] - a[1]).map(([e, q]) => `${esc(T.ETAPAS[e]?.rot ?? e)} (${q})`).join(" · ") || "—"}</p>`
+            : `<p class="footnote">Nenhuma desistência registrada no período.</p>`}
+        </div>
+      </div>
+    </div>`;
+  }
+
+  // ---------- tela ----------
+  function render() {
+    const todosLegiveis = itens.filter((x) => !x.ilegivel);
+    const legiveis = todosLegiveis.filter(noPeriodo);
+    const cont = Object.fromEntries(Object.keys(T.ETAPAS).map((k) => [k, 0]));
+    legiveis.forEach((x) => cont[etapaVista(x)]++);
+    const q = T.semAcento(st.busca);
+    const fase = T.FASES[st.fase];
+    let lista = legiveis.filter((x) => (!st.etapa || etapaVista(x) === st.etapa) && (!fase || fase.etapas.includes(etapaVista(x))) && (!st.funcao || funcaoDe(x.r) === st.funcao) &&
+      (!q || T.semAcento(`${x.r.cand.nome} ${x.r.cand.cidade ?? ""} ${x.r.deslocamento?.cidade ?? ""} ${x.r.cand.telefone} ${T.rotFuncao(funcaoDe(x.r))}`).includes(q)));
+    lista.sort(st.ordem === "aderencia" ? (a, b) => aderencia(b.r) - aderencia(a.r) : st.ordem === "nome" ? (a, b) => a.r.cand.nome.localeCompare(b.r.cand.nome, "pt-BR") : (a, b) => new Date(b.criado_em) - new Date(a.criado_em));
+    const funil = ["triagem", "verificacao", "entrevista", "teste", "aprovado", "banco", "documentacao", "contratado", "desistiu", "bloqueado", "liberado", "eliminado"];
+    const porFuncao = T.FUNCOES.map((f) => ({ f, q: legiveis.filter((x) => funcaoDe(x.r) === f.k && !["eliminado", "contratado", "desistiu"].includes(etapaVista(x))).length })).filter((x) => x.q).sort((a, b) => b.q - a.q);
+    const atalhos = [["30", "Últimos 30 dias"], ["90", "Últimos 90 dias"], ["ano", "Este ano"], ["", "Tudo"]];
+
+    content.innerHTML = `
+      ${msg ? `<div class="card bt-msg">${msg}</div>` : ""}
+      <div class="card bt-periodo">
+        <b>Data de envio</b>
+        <label>de <input type="date" class="select" id="bt-de" value="${esc(st.de)}" /></label>
+        <label>até <input type="date" class="select" id="bt-ate" value="${esc(st.ate)}" /></label>
+        <span class="bt-periodo-atalhos">${atalhos.map(([k, r]) => `<button type="button" class="bt-atalho" data-periodo="${k}">${r}</button>`).join("")}</span>
+        <span class="footnote" style="margin-left:auto;">${legiveis.length} de ${todosLegiveis.length} currículo(s) no período</span>
+      </div>
+      <div class="bt-topo">
+        <div class="vg-card vg-hero bt-hero">
+          <div class="vg-eyebrow"><span class="vg-pulso"></span>Banco de Talentos · CA-01</div>
+          <div class="bt-hero-num"><b>${legiveis.length}</b><span>inscrito${legiveis.length === 1 ? "" : "s"}${st.de || st.ate ? " no período" : ""}</span></div>
+          <div class="vg-meta">
+            <div>Entrevistados<strong>${legiveis.filter(passouEntrevista).length}</strong>${cont.verificacao + cont.entrevista + cont.teste} em processo agora</div>
+            <div>Contratados<strong>${cont.contratado}</strong>${cont.documentacao ? `${cont.documentacao} em documentação` : "no período"}</div>
+            <div>Desistentes<strong>${cont.desistiu}</strong>${legiveis.length ? `${((cont.desistiu / legiveis.length) * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}% dos inscritos` : "—"}</div>
+          </div>
+          <div class="bt-hero-acoes">
+            <button type="button" class="bt-btn-claro" id="bt-qr">▦ QR code para candidatos</button>
+            <a class="bt-btn-claro" href="talentos.html?rh=1" target="_blank" rel="noopener">＋ Cadastrar currículo</a>
+            <button type="button" class="bt-btn-claro bt-btn-destaque" id="bt-checklist">📋 Checklist de documentação</button>
+            <button type="button" class="bt-btn-claro" id="bt-banco">★ Banco de talentos (${cont.banco})</button>
+            <button type="button" class="bt-btn-claro" id="bt-recarregar">↻ Atualizar</button>
+          </div>
+        </div>
+        <div class="vg-card bt-funcoes">
+          <div class="vg-eyebrow" style="color:var(--accent);">Candidatos por função (ativos)</div>
+          ${porFuncao.length ? porFuncao.map(({ f, q: n }) => `<button type="button" class="bt-funcao${st.funcao === f.k ? " on" : ""}" data-funcao="${f.k}"><span>${esc(f.rot)}</span><i style="width:${(n / porFuncao[0].q) * 100}%"></i><b>${n}</b></button>`).join("") : `<p class="footnote">Nenhum candidato ativo no período. Divulgue o QR code.</p>`}
+        </div>
+      </div>
+      <div class="bt-funil">${funil.map((k) => `
+        <button type="button" class="bt-etapa${st.etapa === k ? " on" : ""}" data-etapa="${k}" style="--cor:${T.ETAPAS[k].cor}">
+          <span>${T.ETAPAS[k].rot}</span><b>${cont[k]}</b><small>${legiveis.length ? `${Math.round((cont[k] / legiveis.length) * 100)}%` : ""}</small></button>`).join("")}</div>
+      ${painelHtml(legiveis)}
+      ${andamentoHtml(legiveis)}
+      <div class="card" id="bt-lista">
+        <div class="bt-barra">
+          <input type="search" class="select" id="bt-busca" placeholder="Buscar nome, telefone, cidade, função…" value="${esc(st.busca)}" />
+          <span class="bt-fases" role="group" aria-label="Fase">${[["", "Todas as fases"], ...Object.entries(T.FASES).map(([k, f]) => [k, f.rot])].map(([k, r]) => `<button type="button" data-fase="${k}" aria-pressed="${st.fase === k}">${esc(r)}</button>`).join("")}</span>
+          <select class="select" id="bt-funcao"><option value="">Todas as funções</option>${T.FUNCOES.map((f) => `<option value="${f.k}"${st.funcao === f.k ? " selected" : ""}>${esc(f.rot)}</option>`).join("")}</select>
+          <select class="select" id="bt-ordem">${[["recentes", "Mais recentes"], ["aderencia", "Maior aderência"], ["nome", "Nome"]].map(([k, r]) => `<option value="${k}"${st.ordem === k ? " selected" : ""}>${r}</option>`).join("")}</select>
+          ${st.etapa || st.funcao || st.busca || st.fase ? `<button type="button" class="btn" id="bt-limpar">Limpar filtros</button>` : ""}
+          <span class="footnote" style="margin-left:auto;">${lista.length} candidato(s)${st.etapa ? ` · ${esc(T.ETAPAS[st.etapa].rot)}` : ""}</span>
+        </div>
+        ${lista.length ? `<div class="table-wrap"><table class="data bt-tab"><thead><tr><th>Candidato</th><th>Função (triagem)</th><th>Contato</th><th>Enviado</th><th>Status</th></tr></thead><tbody>
+          ${lista.map((x) => { const r = x.r, rs = restricao(x), a = aderencia(r), id_ = idade(r.cand.nascimento), dl = r.deslocamento; return `
+          <tr class="bt-linha" data-id="${x.id}" tabindex="0">
+            <td><span class="bt-avatar">${esc(r.cand.nome.split(" ").filter((p) => p.length > 2).slice(0, 2).map((p) => p[0]).join(""))}</span><div class="bt-nome"><b>${esc(r.cand.nome)}</b>${rs.outros > 0 ? ` <span class="bt-dup" title="Mesma pessoa em outro envio">⚠ ${rs.outros + 1} envios</span>` : ""}${dl?.outra_cidade ? ` <span class="bt-inter" title="Intermunicipal">🚌 ${esc(dl.cidade || "outra cidade")}${dl.valor ? ` · ${dinheiro(dl.valor)}` : ""}</span>` : ""}<small>${[r.cand.cidade, id_ ? `${id_} anos` : "", r.cand.cnh ? `CNH ${r.cand.cnh}` : "", r.arquivo?.tipo === "application/pdf" ? "currículo em PDF" : r.arquivo ? "currículo em foto" : ""].filter(Boolean).map(esc).join(" · ")}</small></div></td>
+            <td><b>${esc(T.rotFuncao(funcaoDe(r)))}</b>${r.funcao_definida ? ` <small class="bt-tag">definida pelo RH</small>` : ""}<div class="bt-ader"><i style="width:${a}%; background:${a >= 60 ? "#2E9E5B" : a >= 35 ? "#E8B33A" : "#D64545"}"></i></div><small>${r.triagem?.sem_texto ? "📷 foto: ler o texto na ficha" : `${a}% de aderência`}${r.cand.funcao_desejada && r.cand.funcao_desejada !== funcaoDe(r) ? ` · quer ${esc(T.rotFuncao(r.cand.funcao_desejada).toLowerCase())}` : ""}</small></td>
+            <td>${esc(r.cand.telefone)}<small>${esc(r.origem)}</small></td>
+            <td>${dataBR(x.criado_em)}</td>
+            <td>${chipEtapa(etapaVista(x), subEtapa(x))}</td>
+          </tr>`; }).join("")}</tbody></table></div>`
+          : `<p class="footnote" style="padding:12px 0;">${legiveis.length ? "Nenhum candidato neste filtro." : todosLegiveis.length ? "Nenhum currículo enviado neste período." : "Ainda não chegou nenhum currículo. Use o botão QR code para divulgar o link."}</p>`}
+        ${itens.some((x) => x.ilegivel) ? `<p class="footnote">${itens.filter((x) => x.ilegivel).length} registro(s) não puderam ser abertos com esta chave.</p>` : ""}
+      </div>
+      <p class="footnote">Regras: antes da entrevista o CPF passa pela verificação (registro encontrado vai para análise humana, nunca reprova sozinho). Reprovado na verificação de CPF ou na entrevista fica bloqueado por ${T.MESES_BLOQUEIO} meses; reprovado no teste prático não participa mais. Valem para a mesma pessoa em qualquer envio (CPF, telefone ou e-mail iguais). Currículos guardados criptografados; só abre com a senha do Banco de Talentos.</p>
+      <div id="bt-modal"></div>`;
+    msg = "";
+    ligar();
+    if (aberto) abrirFicha(aberto);
+  }
+
+  function ligar() {
+    let tBusca;
+    document.getElementById("bt-busca").addEventListener("input", (e) => { clearTimeout(tBusca); tBusca = setTimeout(() => { st.busca = e.target.value; render(); const b = document.getElementById("bt-busca"); b.focus(); b.setSelectionRange(b.value.length, b.value.length); }, 250); });
+    document.getElementById("bt-funcao").addEventListener("change", (e) => { st.funcao = e.target.value; render(); });
+    document.getElementById("bt-ordem").addEventListener("change", (e) => { st.ordem = e.target.value; render(); });
+    document.getElementById("bt-limpar")?.addEventListener("click", () => { Object.assign(st, { busca: "", funcao: "", etapa: "", fase: "" }); render(); });
+    const periodo = () => { st.de = document.getElementById("bt-de").value; st.ate = document.getElementById("bt-ate").value; render(); };
+    document.getElementById("bt-de").addEventListener("change", periodo);
+    document.getElementById("bt-ate").addEventListener("change", periodo);
+    content.querySelectorAll("[data-periodo]").forEach((b) => b.addEventListener("click", () => {
+      const k = b.dataset.periodo, d = new Date();
+      st.ate = ""; st.de = k === "ano" ? `${d.getFullYear()}-01-01` : k ? (d.setDate(d.getDate() - Number(k)), d.toISOString().slice(0, 10)) : "";
+      render();
+    }));
+    content.querySelectorAll("[data-fase]").forEach((b) => b.addEventListener("click", () => { st.fase = b.dataset.fase; st.etapa = ""; render(); }));
+    content.querySelectorAll("[data-etapa-painel]").forEach((tr) => tr.addEventListener("click", () => { st.etapa = tr.dataset.etapaPainel; st.fase = ""; render(); document.getElementById("bt-lista")?.scrollIntoView({ behavior: "smooth" }); }));
+    document.getElementById("bt-banco").addEventListener("click", () => { st.etapa = st.etapa === "banco" ? "" : "banco"; st.fase = ""; render(); if (st.etapa) document.getElementById("bt-lista")?.scrollIntoView({ behavior: "smooth" }); });
+    document.getElementById("bt-recarregar").addEventListener("click", carregar);
+    document.getElementById("bt-qr").addEventListener("click", mostrarQr);
+    document.getElementById("bt-checklist").addEventListener("click", mostrarChecklist);
+    content.querySelectorAll("[data-etapa]").forEach((b) => b.addEventListener("click", () => { st.etapa = st.etapa === b.dataset.etapa ? "" : b.dataset.etapa; st.fase = ""; render(); }));
+    content.querySelectorAll("[data-funcao]").forEach((b) => b.addEventListener("click", () => { st.funcao = st.funcao === b.dataset.funcao ? "" : b.dataset.funcao; render(); }));
+    content.querySelectorAll(".bt-pessoa, .bt-mov-nome").forEach((b) => b.addEventListener("click", () => abrirFicha(b.dataset.id)));
+    content.querySelectorAll(".bt-linha").forEach((tr) => {
+      tr.addEventListener("click", () => abrirFicha(tr.dataset.id));
+      tr.addEventListener("keydown", (e) => { if (e.key === "Enter") abrirFicha(tr.dataset.id); });
+    });
+  }
+
+  // ---------- ficha do candidato ----------
+  const ATIVAS = ["triagem", "liberado", "verificacao", "entrevista", "teste", "aprovado", "banco", "documentacao"];
+  function acoesDe(item) {
+    const e = T.etapaAtual(item.r), rs = restricao(item);
+    if (rs.tipo === "eliminado" && e !== "contratado") return { bloqueio: rs.texto, botoes: [] };
+    const campoData = (rot) => `<label class="bt-campo"><span>${rot}</span><input type="datetime-local" class="select" id="bt-data" /></label>`;
+    if (e === "triagem" || e === "liberado") {
+      if (rs.tipo === "bloqueado") return { bloqueio: rs.texto, botoes: [] };
+      return { botoes: [["verificacao", "Iniciar verificação de CPF (antes da entrevista)", "primario"]] };
+    }
+    if (e === "verificacao") {
+      const sc = T.situacaoCpf(item.r.verificacao);
+      if (sc.situacao === "pendente") return { aviso: `A entrevista só pode ser marcada depois da verificação de CPF. Falta: ${sc.falta.join(", ")}.`, botoes: [] };
+      if (sc.situacao === "ok") return { extra: campoData("Data da entrevista (opcional)"), botoes: [["entrevista", "✓ Verificação concluída (nada consta): marcar entrevista", "bom"]] };
+      return { aviso: "Registro encontrado ou consulta inconclusiva: a decisão é da análise humana (RH/gestor). Leia o parecer antes de decidir.", extra: campoData("Data da entrevista (se liberado)"),
+        botoes: [["libera_cpf", "Análise humana: liberado, marcar entrevista", "bom"], ["reprova_cpf", `Análise humana: reprovado (bloqueia ${T.MESES_BLOQUEIO} meses)`, "ruim"]] };
+    }
+    if (e === "entrevista") return { extra: campoData("Data do teste prático (opcional, se aprovado)"), botoes: [["aprova_entrevista", "✓ Aprovado na entrevista", "bom"], ["reprova_entrevista", `✕ Reprovado na entrevista (bloqueia ${T.MESES_BLOQUEIO} meses)`, "ruim"]] };
+    if (e === "teste") return { botoes: [["aprova_teste", "✓ Aprovado no teste prático", "bom"], ["reprova_teste", "✕ Reprovado no teste prático (sai da seleção)", "ruim"]] };
+    if (e === "aprovado") return { botoes: [["documentacao", "Iniciar documentação de admissão (FORM 26)", "primario"], ["banco", "★ Aprovado, sem vaga agora: guardar no Banco de Talentos", "neutro"]] };
+    if (e === "banco") return { aviso: "Aprovado na seleção e guardado para futuras vagas.", botoes: [["documentacao", "Chamar para a vaga: iniciar documentação (FORM 26)", "primario"]] };
+    if (e === "documentacao") {
+      const pr = T.progressoDocs(rascunho.get(item.id) ?? item.r.docs);
+      return { botoes: [pr.completo ? ["contratado", "✓ Documentação completa: marcar como contratado", "bom"] : ["contratado_pend", `Marcar como contratado mesmo com ${pr.faltam.length} pendência(s)`, "ruim"], ["banco", "★ Vaga não abriu: voltar para o Banco de Talentos", "neutro"]] };
+    }
+    if (e === "desistiu") return { botoes: [["reativar", `Retomar o processo (volta para ${T.ETAPAS[item.r.desistencia?.etapa]?.rot ?? "a triagem"})`, "primario"]] };
+    if (e === "bloqueado") return { bloqueio: `Reprovado ${item.r.status.motivo_bloqueio === "cpf" ? "na verificação de CPF" : "na entrevista"}: bloqueado até ${dataBR(item.r.status.bloqueado_ate)}.`, botoes: [] };
+    return { botoes: [] };
+  }
+
+  // ---------- verificação de CPF (pedido de 04/12) ----------
+  function verificacaoHtml(item) {
+    const v = item.r.verificacao || {}, fontes = v.fontes || {}, sc = T.situacaoCpf(v), e = T.etapaAtual(item.r);
+    const aberta = e === "verificacao";
+    return `<section class="bt-cpf"><details class="bt-cpf-det"${aberta ? " open" : ""}>
+      <summary><h4>🛡 Verificação de CPF</h4><span class="bt-cpf-sit bt-cpf-${sc.situacao}">${sc.situacao === "ok" ? "Nada consta" : sc.situacao === "analise" ? (v.decisao ? `Análise: ${v.decisao === "liberado" ? "liberado" : "reprovado"}` : "Análise humana") : "Pendente"}</span></summary>
+      <form id="bt-cpf-form" autocomplete="off">
+        <div class="bt-docs-dados">
+          <label class="bt-campo"><span>CPF do candidato</span><input class="select" name="cpf" inputmode="numeric" maxlength="14" placeholder="000.000.000-00" value="${esc(T.formatarCpf(v.cpf || item.r.cand.cpf || ""))}" /><small class="bt-cpf-val" id="bt-cpf-val"></small></label>
+          <label class="bt-campo bt-cpf-aut"><span>Autorização</span><span class="bt-check"><input type="checkbox" name="autorizado"${v.autorizado ? " checked" : ""} /> O candidato autorizou a consulta</span></label>
+        </div>
+        <div class="bt-docs-grupo">Fontes oficiais <small>(consulte no site do órgão e registre o resultado · * obrigatória)</small></div>
+        ${T.FONTES_CPF.map((f) => { const fo = fontes[f.id] || {}; return `<div class="bt-fonte bt-fonte-${fo.res || "nao"}">
+          <div class="bt-doc-txt"><b>${esc(f.rot)}${f.obrig ? ` <span class="bt-obrig">*</span>` : ""}</b><small>${esc(f.dica)} <a href="${f.url}" target="_blank" rel="noopener">abrir site ↗</a></small></div>
+          <div class="bt-fonte-campos">
+            <select class="select" name="res_${f.id}">${Object.entries(T.RESULTADOS_CPF).map(([k, r]) => `<option value="${k}"${(fo.res || "") === k ? " selected" : ""}>${r.rot}</option>`).join("")}</select>
+            <input type="date" class="select" name="em_${f.id}" value="${esc(fo.em || "")}" title="Data da consulta" />
+            <input class="select" name="obs_${f.id}" placeholder="O que foi encontrado (nº do processo, situação…)" value="${esc(fo.obs || "")}" />
+          </div></div>`; }).join("")}
+        <div class="bt-parecer"><b>Parecer</b><p id="bt-parecer">${esc(sc.parecer || "Preencha o CPF e registre as consultas.")}</p></div>
+        <div class="bt-docs-acoes"><button type="submit" class="btn btn-primary">Salvar verificação</button><span class="footnote">Registro encontrado não reprova sozinho: vai para análise humana.</span></div>
+      </form>
+    </details></section>`;
+  }
+  const lerVerificacao = (form, antes = {}) => {
+    const fd = new FormData(form), fontes = {};
+    T.FONTES_CPF.forEach((f) => { const res = fd.get(`res_${f.id}`) || ""; if (res || fd.get(`obs_${f.id}`)) fontes[f.id] = { res, em: fd.get(`em_${f.id}`) || (res ? hojeIso() : ""), obs: String(fd.get(`obs_${f.id}`) || "").trim() }; });
+    return { ...antes, cpf: String(fd.get("cpf") || "").replace(/\D/g, ""), autorizado: fd.get("autorizado") === "on", fontes };
+  };
+  function ligarVerificacao(item) {
+    const form = document.getElementById("bt-cpf-form");
+    if (!form) return;
+    const atualiza = () => {
+      const v = lerVerificacao(form, item.r.verificacao), val = document.getElementById("bt-cpf-val");
+      val.textContent = !v.cpf ? "" : T.cpfValido(v.cpf) ? "✓ CPF válido" : "✕ CPF inválido (confira os dígitos)";
+      val.className = `bt-cpf-val ${T.cpfValido(v.cpf) ? "ok" : "ruim"}`;
+      document.getElementById("bt-parecer").textContent = T.situacaoCpf(v).parecer || "Preencha o CPF e registre as consultas.";
+    };
+    form.addEventListener("input", atualiza); form.addEventListener("change", atualiza); atualiza();
+    form.cpf.addEventListener("blur", () => { form.cpf.value = T.formatarCpf(form.cpf.value); });
+    form.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const v = lerVerificacao(form, item.r.verificacao), sc = T.situacaoCpf(v);
+      v.parecer = sc.parecer; v.atualizado_em = new Date().toISOString(); v.por = session.nome;
+      if (sc.situacao !== "analise") { delete v.decisao; delete v.decisao_por; }
+      salvar(item, (n) => { n.verificacao = v; if (T.cpfValido(v.cpf)) n.cand.cpf = T.formatarCpf(v.cpf); }, `Verificação de CPF: ${sc.situacao === "ok" ? "nada consta" : sc.situacao === "analise" ? "encaminhada para análise humana" : "pendente"}`);
+    });
+  }
+
+  // ---------- intermunicipal (pedido de 04/12) ----------
+  function deslocamentoHtml(item) {
+    const d = item.r.deslocamento || {};
+    return `<section><h4>🚌 Deslocamento intermunicipal</h4>
+      <form id="bt-desl-form" class="bt-desl">
+        <label class="bt-check"><input type="checkbox" name="outra_cidade"${d.outra_cidade ? " checked" : ""} /> Mora em outra cidade</label>
+        <label class="bt-campo"><span>Cidade de origem</span><input class="select" name="cidade" maxlength="60" value="${esc(d.cidade || "")}" placeholder="Ex.: Bezerros" /></label>
+        <label class="bt-campo"><span>Valor da passagem (R$, ida e volta por dia)</span><input class="select" name="valor" inputmode="decimal" value="${esc(d.valor ?? "")}" placeholder="0,00" /></label>
+        <button type="submit" class="btn">Salvar</button>
+        ${d.outra_cidade && d.valor ? `<small class="footnote">Estimativa: ${dinheiro(Number(d.valor) * 22)} por mês (22 dias úteis).</small>` : ""}
+      </form></section>`;
+  }
+  function ligarDeslocamento(item) {
+    const f = document.getElementById("bt-desl-form");
+    f?.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const valor = String(f.valor.value).replace(/\./g, "").replace(",", ".").replace(/[^\d.]/g, "");
+      const d = { outra_cidade: f.outra_cidade.checked, cidade: f.cidade.value.trim(), valor: valor === "" ? "" : Number(valor) };
+      salvar(item, (n) => { n.deslocamento = d; }, d.outra_cidade ? `Intermunicipal: ${d.cidade || "outra cidade"}${d.valor !== "" ? ` · passagem ${dinheiro(d.valor)}` : ""}` : "Deslocamento: mora na cidade");
+    });
+  }
+
+  // ---------- desistência (pedido de 04/12) ----------
+  function desistenciaHtml(item) {
+    const e = T.etapaAtual(item.r);
+    if (!ATIVAS.includes(e)) return "";
+    return `<details class="bt-desist"><summary>Registrar desistência do candidato</summary>
+      <form id="bt-desist-form">
+        <div class="bt-docs-dados">
+          <label class="bt-campo"><span>Data da desistência</span><input type="date" class="select" name="em" value="${hojeIso()}" required /></label>
+          <label class="bt-campo"><span>Etapa em que ocorreu</span><select class="select" name="etapa">${ATIVAS.filter((k) => k !== "liberado").map((k) => `<option value="${k}"${k === (e === "liberado" ? "triagem" : e) ? " selected" : ""}>${esc(T.ETAPAS[k].rot)}</option>`).join("")}</select></label>
+        </div>
+        <label class="bt-campo"><span>Motivo</span><select class="select" name="motivo" required><option value="">Escolha…</option>${T.MOTIVOS_DESISTENCIA.map((m) => `<option>${esc(m)}</option>`).join("")}</select></label>
+        <label class="bt-campo"><span>Observações</span><textarea class="select" name="obs" rows="2"></textarea></label>
+        <button type="submit" class="bt-acao bt-ruim">Confirmar desistência</button>
+      </form></details>`;
+  }
+  function ligarDesistencia(item) {
+    const f = document.getElementById("bt-desist-form");
+    f?.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      if (!f.motivo.value) { f.motivo.focus(); return; }
+      const d = { em: f.em.value || hojeIso(), etapa: f.etapa.value, motivo: f.motivo.value, obs: f.obs.value.trim(), registrado_em: new Date().toISOString(), por: session.nome };
+      salvar(item, (n) => {
+        n.status ??= { etapa: "triagem", historico: [] };
+        n.desistencia = d; n.status.etapa = "desistiu";
+        n.status.historico.push({ em: new Date().toISOString(), etapa: "desistiu", por: session.nome, obs: [`Desistiu na etapa ${T.ETAPAS[d.etapa]?.rot ?? d.etapa}`, d.motivo, d.obs].filter(Boolean).join(" · ") });
+      });
+    });
+  }
+
+  // histórico de entrevistas e testes (para consultar em futuras seleções)
+  function entrevistasHtml(r) {
+    const h = (r.status?.historico || []).filter((x) => ["entrevista", "teste", "aprovado", "banco"].includes(x.etapa) || /entrevista|teste prático/i.test(x.obs || ""));
+    if (!h.length) return "";
+    return `<div class="bt-entrevistas"><div class="bt-docs-grupo">Histórico de entrevistas e testes</div>
+      <ul>${h.map((x) => `<li><b>${dataBR(x.em)}</b> · ${esc(x.obs || T.ETAPAS[x.etapa]?.rot || x.etapa)}${x.por ? ` <small>(${esc(x.por)})</small>` : ""}</li>`).join("")}</ul></div>`;
+  }
+
+  function abrirFicha(id) {
+    const item = itens.find((x) => x.id === id);
+    if (!item || item.ilegivel) { aberto = null; return; }
+    aberto = id;
+    const r = item.r, c = r.cand, ac = acoesDe(item), rs = restricao(item), f = funcaoDe(r);
+    const zap = String(c.telefone).replace(/\D/g, "");
+    const modal = document.getElementById("bt-modal");
+    const rolagem = modal.querySelector(".bt-ficha")?.scrollTop ?? 0;
+    modal.innerHTML = `
+      <div class="bt-fundo" id="bt-fundo"></div>
+      <aside class="bt-ficha" role="dialog" aria-modal="true" aria-label="Ficha de ${esc(c.nome)}">
+        <div class="bt-ficha-topo">
+          <span class="bt-avatar bt-avatar-g">${esc(c.nome.split(" ").filter((p) => p.length > 2).slice(0, 2).map((p) => p[0]).join(""))}</span>
+          <div style="min-width:0; flex:1;"><h3>${esc(c.nome)}</h3><div>${chipEtapa(etapaVista(item), subEtapa(item))}</div></div>
+          <button type="button" class="bt-fechar" id="bt-fechar" aria-label="Fechar">✕</button>
+        </div>
+        ${ac.bloqueio || rs.outros > 0 ? `<div class="bt-alerta">${ac.bloqueio ? `⛔ ${esc(ac.bloqueio)}` : ""}${rs.outros > 0 ? `<div>⚠ Esta pessoa tem ${rs.outros} outro(s) envio(s) no banco (mesmo CPF, telefone ou e-mail).</div>` : ""}</div>` : ""}
+        <section><h4>Contato</h4>
+          <div class="bt-grade">
+            <span>WhatsApp</span><b>${esc(c.telefone)} ${zap.length >= 10 ? `<a href="https://wa.me/55${zap.replace(/^55/, "")}" target="_blank" rel="noopener">abrir conversa</a>` : ""}</b>
+            ${c.email ? `<span>E-mail</span><b>${esc(c.email)}</b>` : ""}
+            ${c.cpf ? `<span>CPF</span><b>${esc(c.cpf)}</b>` : ""}
+            ${c.cidade ? `<span>Cidade</span><b>${esc(c.cidade)}</b>` : ""}
+            ${c.nascimento ? `<span>Nascimento</span><b>${dataBR(`${c.nascimento}T12:00:00`)}${idade(c.nascimento) ? ` (${idade(c.nascimento)} anos)` : ""}</b>` : ""}
+            <span>CNH</span><b>${esc(c.cnh || "Não consta")}</b>
+            ${c.disponibilidade ? `<span>Disponibilidade</span><b>${esc(c.disponibilidade)}</b>` : ""}
+            ${c.ja_trabalhou != null ? `<span>Já trabalhou aqui</span><b>${c.ja_trabalhou ? "Sim" : "Não"}</b>` : ""}
+            <span>Enviado</span><b>${dataHoraBR(item.criado_em)} · ${esc(r.origem)}</b>
+          </div>
+        </section>
+        <section><h4>Triagem</h4>
+          <div class="bt-triagem">${(r.triagem?.ranking || []).map((x, i) => `
+            <div class="bt-tri${x.k === f ? " on" : ""}"><div class="bt-tri-cab"><b>${i + 1}. ${esc(x.rot)}</b><span>${x.pontos}%</span></div>
+              <div class="bt-ader"><i style="width:${x.pontos}%; background:${x.pontos >= 60 ? "#2E9E5B" : x.pontos >= 35 ? "#E8B33A" : "#D64545"}"></i></div>
+              <small>${esc(x.motivos.join(" · ") || "sem indícios no currículo")}</small></div>`).join("")}</div>
+          <div class="bt-linha-acao">
+            <label class="bt-campo" style="flex:1;"><span>Função para este candidato</span><select class="select" id="bt-funcao-def">${T.FUNCOES.map((x) => `<option value="${x.k}"${x.k === f ? " selected" : ""}>${esc(x.rot)}${x.k === r.triagem?.sugerida ? " (sugerida)" : ""}</option>`).join("")}</select></label>
+            <button type="button" class="btn" id="bt-refazer" title="Recalcula com as regras atuais">Refazer triagem</button>
+          </div>
+        </section>
+        <section><h4>Currículo</h4>
+          ${Object.keys(c.experiencias || {}).length ? `<ul class="bt-exp">${Object.entries(c.experiencias).map(([k, v]) => `<li><b>${esc(T.rotFuncao(k))}</b> · ${esc(T.EXP.find((e) => e.k === v)?.rot ?? "")}</li>`).join("")}</ul>` : ""}
+          ${r.texto_cv?.trim() ? `<details class="bt-cvtexto"><summary>Texto lido do currículo (base da triagem)</summary><p class="bt-texto">${esc(r.texto_cv.trim().slice(0, 4000))}</p></details>` : `<p class="footnote">${r.arquivo?.tipo?.startsWith("image/") ? "Currículo em foto: a triagem ainda não leu o texto." : "Sem texto legível no currículo."}</p>`}
+          ${item.tem_cv && r.arquivo?.tipo?.startsWith("image/") ? `<button type="button" class="btn${r.texto_cv?.trim() ? "" : " btn-primary"}" id="bt-ocr" style="margin-bottom:8px;">${r.texto_cv?.trim() ? "🔍 Ler a foto de novo" : "🔍 Ler texto da foto e refazer a triagem"}</button>` : ""}
+          ${c.experiencia_texto ? `<p class="bt-texto">${esc(c.experiencia_texto)}</p>` : ""}
+          ${c.cursos?.length ? `<div class="bt-cursos">${c.cursos.map((x) => `<span>${esc(x)}</span>`).join("")}</div>` : ""}
+          ${item.tem_cv ? `<button type="button" class="btn" id="bt-cv">📄 Abrir currículo (${esc(r.arquivo?.tipo === "application/pdf" ? "PDF" : "foto")})</button>` : `<p class="footnote">Sem arquivo de currículo.</p>`}
+        </section>
+        ${deslocamentoHtml(item)}
+        ${etapaVista(item) === "eliminado" || (!r.verificacao && !["verificacao"].includes(T.etapaAtual(r))) ? "" : verificacaoHtml(item)}
+        ${etapaVista(item) === "eliminado" ? "" : docsHtml(item)}
+        <section class="bt-acoes"><h4>Processo seletivo</h4>
+          ${r.desistencia && T.etapaAtual(r) === "desistiu" ? `<div class="bt-desist-info"><b>Desistiu em ${dataBR(`${r.desistencia.em}T12:00:00`)}</b> · etapa ${esc(T.ETAPAS[r.desistencia.etapa]?.rot ?? r.desistencia.etapa)}<br>Motivo: ${esc(r.desistencia.motivo)}${r.desistencia.obs ? `<small>${esc(r.desistencia.obs)}</small>` : ""}</div>` : ""}
+          ${ac.aviso ? `<p class="bt-aviso">${esc(ac.aviso)}</p>` : ""}
+          ${ac.botoes.length ? `${ac.extra ?? ""}<label class="bt-campo"><span>Observação (opcional)</span><textarea class="select" id="bt-obs" rows="2"></textarea></label>
+            <div class="bt-botoes">${ac.botoes.map(([k, rot, tom]) => `<button type="button" class="bt-acao bt-${tom}" data-acao="${k}">${esc(rot)}</button>`).join("")}</div>` : `<p class="footnote">${etapaVista(item) === "contratado" ? "Candidato contratado." : ac.aviso ? "" : "Nenhuma ação disponível nesta etapa."}</p>`}
+          ${desistenciaHtml(item)}
+          ${entrevistasHtml(r)}
+          <ol class="bt-hist">${[...(r.status?.historico || [])].reverse().map((h) => `<li><span class="bt-hist-dot" style="background:${T.ETAPAS[h.etapa]?.cor ?? "#999"}"></span><div><b>${esc(T.ETAPAS[h.etapa]?.rot ?? h.etapa)}</b> · ${dataHoraBR(h.em)}${h.por ? ` · ${esc(h.por)}` : ""}${h.obs ? `<small>${esc(h.obs)}</small>` : ""}</div></li>`).join("")}</ol>
+        </section>
+        <section><button type="button" class="bt-excluir" id="bt-excluir">Excluir candidato e currículo (LGPD)</button></section>
+      </aside>`;
+    if (rolagem) modal.querySelector(".bt-ficha").scrollTop = rolagem;
+    const fechar = () => { aberto = null; modal.innerHTML = ""; document.removeEventListener("keydown", tecla); };
+    const tecla = (e) => { if (e.key === "Escape") fechar(); };
+    document.addEventListener("keydown", tecla);
+    document.getElementById("bt-fechar").onclick = fechar;
+    document.getElementById("bt-fundo").onclick = fechar;
+    document.getElementById("bt-funcao-def").onchange = (e) => salvar(item, (n) => { n.funcao_definida = e.target.value === n.triagem?.sugerida ? null : e.target.value; }, `Função definida: ${T.rotFuncao(e.target.value)}`);
+    document.getElementById("bt-refazer").onclick = () => salvar(item, (n) => { n.triagem = T.triar(n.cand, n.texto_cv); }, "Triagem refeita");
+    document.getElementById("bt-cv")?.addEventListener("click", () => abrirCv(item));
+    document.getElementById("bt-ocr")?.addEventListener("click", () => lerFoto(item));
+    modal.querySelectorAll("[data-acao]").forEach((b) => b.addEventListener("click", () => acao(item, b.dataset.acao)));
+    ligarDocs(item);
+    ligarVerificacao(item);
+    ligarDeslocamento(item);
+    ligarDesistencia(item);
+    const ex = document.getElementById("bt-excluir");
+    ex.onclick = async () => {
+      if (!ex.classList.contains("confirmar")) { ex.classList.add("confirmar"); ex.textContent = "Clique de novo para excluir de vez (não tem volta)"; return; }
+      ex.disabled = true; ex.textContent = "Excluindo…";
+      try { await T.api(null, { acao: "excluir", id: item.id, token: acesso.token }); itens = itens.filter((x) => x !== item); aberto = null; msg = `Candidato ${esc(c.nome)} excluído.`; render(); }
+      catch (e) { ex.disabled = false; ex.textContent = `Erro: ${e.message}`; }
+    };
+  }
+
+  // ---------- checklist de documentação (FORM 26) ----------
+  const DADOS_DOC = [
+    { id: "admissao", rot: "Admissão prevista", tipo: "date" },
+    { id: "exame_em", rot: "Encaminhamento do exame", tipo: "date" },
+    { id: "farda", rot: "Farda (tamanho)", tipo: "sel", op: ["", "PP", "P", "M", "G", "GG", "XG", "XGG"] },
+    { id: "bota", rot: "Bota (número)", tipo: "sel", op: ["", ...Array.from({ length: 14 }, (_, i) => String(34 + i))] },
+    { id: "alelo", rot: "Alelo", tipo: "sel", op: ["", "Sim", "Não"] },
+    { id: "transporte", rot: "Transporte local (desconto de 6%)", tipo: "sel", op: ["", "Sim", "Não"] },
+    { id: "seguro", rot: "Está recebendo seguro-desemprego?", tipo: "sel", op: ["", "Sim", "Não"] },
+    { id: "filhos_ir", rot: "Filhos dependentes para IR?", tipo: "sel", op: ["", "Sim", "Não", "Não tem filhos"] },
+    { id: "cor", rot: "Autodeclaração de cor/raça", tipo: "sel", op: ["", "Branca", "Preta", "Parda", "Amarela", "Indígena", "Prefere não declarar"] },
+    // contato de emergência (pedido de 04/12) — obrigatório para concluir a documentação
+    { id: "emerg_nome", rot: "Contato de emergência · nome *", tipo: "text", grupo: "emergencia" },
+    { id: "emerg_tel", rot: "Contato de emergência · telefone *", tipo: "tel", grupo: "emergencia" },
+    { id: "emerg_parentesco", rot: "Grau de parentesco *", tipo: "sel", grupo: "emergencia", op: ["", "Mãe", "Pai", "Cônjuge / companheiro(a)", "Filho(a)", "Irmão(ã)", "Avô / avó", "Tio(a)", "Primo(a)", "Sogro(a)", "Amigo(a)", "Outro"] },
+  ];
+  const docsDe = (item) => rascunho.get(item.id) ?? item.r.docs ?? { itens: {}, dados: {} };
+  function docsHtml(item) {
+    const d = docsDe(item), pr = T.progressoDocs(d), prazo = prazoDocs(d), editando = rascunho.has(item.id);
+    const linha = (doc) => {
+      const v = d.itens?.[doc.id] ?? "pendente";
+      return `<div class="bt-doc bt-doc-${v}">
+        <div class="bt-doc-txt"><b>${esc(doc.rot)}${doc.obrig ? ` <span class="bt-obrig" title="Obrigatório">*</span>` : ""}</b>${doc.cond || doc.obs ? `<small>${esc([doc.cond, doc.obs].filter(Boolean).join(" "))}</small>` : ""}</div>
+        <div class="bt-doc-seg" role="group" aria-label="${esc(doc.rot)}">${Object.entries(T.DOC_STATUS).map(([k, s]) => `<button type="button" data-doc="${doc.id}" data-v="${k}" aria-pressed="${v === k}" style="--cor:${s.cor}">${k === "na" ? "N/A" : s.rot}</button>`).join("")}</div>
+      </div>`;
+    };
+    const naEtapa = ["documentacao", "contratado"].includes(T.etapaAtual(item.r));
+    return `<section class="bt-docs"><details class="bt-docs-det"${naEtapa || editando || rascunhoAberto.has(item.id) ? " open" : ""}>
+      <summary><h4>📋 Checklist de documentação · FORM 26</h4><span class="bt-docs-resumo">${pr.ok}/${pr.total} obrigatórios${naEtapa ? "" : " · abre de vez na etapa Documentação"}</span></summary>
+      ${naEtapa ? "" : `<p class="footnote" style="margin:0 0 10px;">O candidato ainda não chegou na etapa Documentação, mas você já pode adiantar o que ele entregou.</p>`}
+      <div class="bt-docs-prog">
+        <div class="bt-docs-num"><b>${pr.ok}</b>/${pr.total}<small>obrigatórios entregues</small></div>
+        <div class="bt-ader bt-docs-barra"><i style="width:${pr.total ? (pr.ok / pr.total) * 100 : 0}%; background:${pr.completo ? "#2E9E5B" : "#B86A00"}"></i></div>
+        ${prazo ? `<small class="${prazo.vencido && !pr.completo ? "bt-docs-vencido" : ""}">Prazo dos documentos: ${prazo.limite.toLocaleDateString("pt-BR")} (3 dias antes da admissão)${prazo.vencido && !pr.completo ? " · VENCIDO" : ""}</small>` : `<small>Informe a admissão prevista para calcular o prazo (3 dias antes).</small>`}
+      </div>
+      ${[["", "Dados da admissão"], ["emergencia", `Contato de emergência ${T.emergenciaOk(d.dados) ? "✓" : "<small>(obrigatório)</small>"}`]].map(([g, tit]) => `
+      <div class="bt-docs-grupo">${tit}</div>
+      <div class="bt-docs-dados">${DADOS_DOC.filter((x) => (x.grupo || "") === g).map((x) => `<label class="bt-campo"><span>${esc(x.rot)}</span>${x.tipo === "date"
+        ? `<input type="date" class="select" data-dado="${x.id}" value="${esc(d.dados?.[x.id] ?? "")}" />`
+        : x.tipo === "sel" ? `<select class="select" data-dado="${x.id}">${x.op.map((o) => `<option${(d.dados?.[x.id] ?? "") === o ? " selected" : ""}>${esc(o)}</option>`).join("")}</select>`
+        : `<input type="${x.tipo}" class="select" data-dado="${x.id}" value="${esc(d.dados?.[x.id] ?? "")}" maxlength="80"${x.tipo === "tel" ? ` inputmode="tel" placeholder="(81) 9 0000-0000"` : ""} />`}</label>`).join("")}</div>`).join("")}
+      <div class="bt-docs-grupo">Documentos do candidato <small>(até 3 dias antes da admissão · * obrigatório)</small></div>
+      ${T.DOCS_CANDIDATO.map(linha).join("")}
+      <div class="bt-docs-grupo">Responsabilidade da empresa</div>
+      ${T.DOCS_EMPRESA.map(linha).join("")}
+      ${pr.faltam.length ? `<p class="bt-docs-falta"><b>Faltam:</b> ${pr.faltam.map((x) => esc(x.rot)).join(" · ")}</p>` : `<p class="bt-docs-ok">✓ Todos os documentos obrigatórios entregues.</p>`}
+      <div class="bt-docs-acoes">
+        <button type="button" class="btn btn-primary" id="bt-docs-salvar"${editando ? "" : " disabled"}>${editando ? "Salvar documentação" : "Documentação salva"}</button>
+        ${editando ? `<button type="button" class="btn" id="bt-docs-descartar">Descartar alterações</button>` : ""}
+        <button type="button" class="btn" id="bt-docs-imprimir">🖨 Imprimir FORM 26</button>
+        ${editando ? `<span class="bt-docs-aviso">• alterações não salvas</span>` : ""}
+      </div>
+    </details></section>`;
+  }
+  function ligarDocs(item) {
+    document.querySelector(".bt-docs-det")?.addEventListener("toggle", (e) => { if (e.target.open) rascunhoAberto.add(item.id); else rascunhoAberto.delete(item.id); });
+    const editar = (fn) => { const d = structuredClone(docsDe(item)); d.itens ??= {}; d.dados ??= {}; fn(d); rascunho.set(item.id, d); abrirFicha(item.id); };
+    document.querySelectorAll(".bt-ficha [data-doc]").forEach((b) => b.addEventListener("click", () => editar((d) => { d.itens[b.dataset.doc] = b.dataset.v; })));
+    document.querySelectorAll(".bt-ficha [data-dado]").forEach((el) => el.addEventListener("change", () => editar((d) => { d.dados[el.dataset.dado] = el.value; })));
+    document.getElementById("bt-docs-descartar")?.addEventListener("click", () => { rascunho.delete(item.id); abrirFicha(item.id); });
+    document.getElementById("bt-docs-imprimir")?.addEventListener("click", () => imprimirForm26(item));
+    document.getElementById("bt-docs-salvar")?.addEventListener("click", async () => {
+      const d = rascunho.get(item.id); if (!d) return;
+      const pr = T.progressoDocs(d);
+      rascunho.delete(item.id);
+      await salvar(item, (n) => { n.docs = { ...d, atualizado_em: new Date().toISOString(), por: session.nome }; }, `Documentação atualizada: ${pr.ok}/${pr.total} obrigatórios`);
+    });
+  }
+  // FORM 26 preenchido, no mesmo formato do papel (marca X no que foi entregue/conferido)
+  function imprimirForm26(item) {
+    const r = item?.r ?? { cand: { nome: "", telefone: "" } }, d = item ? docsDe(item) : { itens: {}, dados: {} }, dd = d.dados || {};
+    const linhaVazia = "_".repeat(34);
+    const marca = (id) => { const v = d.itens?.[id] ?? "pendente"; return v === "conferido" ? "( X ) conf." : v === "entregue" ? "( X )" : v === "na" ? "( N/A )" : "(&nbsp;&nbsp;&nbsp;)"; };
+    const lin = (doc) => `<tr><td class="m">${marca(doc.id)}</td><td>${esc(doc.rot.toUpperCase())}${doc.obrig ? " *" : ""}${doc.cond || doc.obs ? `<small> — ${esc([doc.cond, doc.obs].filter(Boolean).join(" "))}</small>` : ""}</td></tr>`;
+    const br = (iso) => (iso ? iso.split("-").reverse().join("/") : "____/____/______");
+    const w = window.open("", "_blank");
+    if (!w) return;
+    w.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>FORM 26${r.cand.nome ? ` · ${esc(r.cand.nome)}` : " (em branco)"}</title><style>
+      @page { size: A4; margin: 12mm; } body { font: 11px Arial, sans-serif; color: #111; }
+      h1 { font-size: 16px; text-align: center; margin: 0 0 4px; } .sub { display: flex; justify-content: space-between; font-weight: bold; margin: 10px 0 4px; }
+      table { width: 100%; border-collapse: collapse; } td { border-bottom: 1px solid #ccc; padding: 3px 4px; vertical-align: top; } td.m { width: 70px; white-space: nowrap; font-weight: bold; }
+      small { color: #555; } .grade { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; margin-top: 12px; border-top: 2px solid #111; padding-top: 8px; }
+      .grade b { display: inline-block; min-width: 120px; } .rod { text-align: right; margin-top: 10px; color: #555; }
+    </style></head><body>
+      <h1>CHECKLIST DE DOCUMENTAÇÃO PARA ADMISSÃO</h1>
+      <div class="sub"><span>Documentações do candidato (até 3 dias antes da admissão)</span><span>Doc. que possuem (*) são obrigatórias</span></div>
+      <table>${T.DOCS_CANDIDATO.map(lin).join("")}</table>
+      <div class="sub"><span>Documentações de responsabilidade da empresa</span></div>
+      <table>${T.DOCS_EMPRESA.map(lin).join("")}</table>
+      <div class="grade">
+        <div><b>NOME:</b> ${esc(r.cand.nome) || linhaVazia}</div><div><b>TELEFONE:</b> ${esc(r.cand.telefone) || linhaVazia}</div>
+        <div><b>FUNÇÃO:</b> ${item ? esc(T.rotFuncao(funcaoDe(r))) : linhaVazia}</div><div><b>ENCAM. EXAME:</b> ${br(dd.exame_em)}</div>
+        <div><b>Farda tam.:</b> ${esc(dd.farda || "______")} &nbsp; <b style="min-width:0">Bota tam.:</b> ${esc(dd.bota || "______")}</div><div><b>Admissão prevista:</b> ${br(dd.admissao)}</div>
+        <div><b>Alelo:</b> ${esc(dd.alelo || "______")}</div><div><b>Transporte local (6%):</b> ${esc(dd.transporte || "______")}</div>
+        <div><b>Seguro-desemprego?</b> ${esc(dd.seguro || "______")}</div><div><b>Filhos dependentes p/ IR?</b> ${esc(dd.filhos_ir || "______")}</div>
+        <div><b>Cor/raça (autodeclaração):</b> ${esc(dd.cor || "______")}</div><div><b>Intermunicipal:</b> ${r.deslocamento?.outra_cidade ? `${esc(r.deslocamento.cidade || "sim")}${r.deslocamento.valor !== "" && r.deslocamento.valor != null ? ` · passagem ${dinheiro(r.deslocamento.valor)}/dia` : ""}` : item ? "Não" : "______"}</div>
+        <div><b>Contato de emergência:</b> ${esc(dd.emerg_nome || linhaVazia)}</div><div><b>Telefone:</b> ${esc(dd.emerg_tel || "______________")} &nbsp; <b style="min-width:0">Parentesco:</b> ${esc(dd.emerg_parentesco || "__________")}</div>
+      </div>
+      <div class="rod">FORM. 26/07 · gerado pelo Banco de Talentos em ${new Date().toLocaleString("pt-BR")}</div>
+      <script>setTimeout(() => print(), 250);<\/script></body></html>`);
+    w.document.close();
+  }
+
+  // Botão "Checklist de documentação": quem está em documentação (progresso e
+  // prazo), os itens do FORM 26 e a impressão em branco.
+  function mostrarChecklist() {
+    const modal = document.getElementById("bt-modal");
+    const emDoc = itens.filter((x) => !x.ilegivel && ["documentacao", "aprovado"].includes(etapaVista(x)))
+      .sort((a, b) => (etapaVista(a) === "documentacao" ? 0 : 1) - (etapaVista(b) === "documentacao" ? 0 : 1));
+    const item = (doc) => `<li><span>${esc(doc.rot)}${doc.obrig ? ` <b class="bt-obrig">*</b>` : ""}</span>${doc.cond || doc.obs ? `<small>${esc([doc.cond, doc.obs].filter(Boolean).join(" "))}</small>` : ""}</li>`;
+    modal.innerHTML = `<div class="bt-fundo" id="bt-fundo"></div>
+      <div class="bt-qr-box bt-ck-box" role="dialog" aria-label="Checklist de documentação">
+        <button type="button" class="bt-fechar" id="bt-ck-fechar" aria-label="Fechar">✕</button>
+        <div class="card-title">📋 Checklist de documentação para admissão · FORM 26</div>
+        <p class="footnote">O checklist de cada candidato fica na ficha dele. Ele abre na etapa <b>Documentação</b>, que vem depois de aprovado no teste prático ("Iniciar documentação de admissão").</p>
+        <div class="bt-ck-tit">Candidatos em documentação</div>
+        ${emDoc.length ? `<div class="bt-ck-lista">${emDoc.map((x) => { const pr = T.progressoDocs(x.r.docs), pz = prazoDocs(x.r.docs), doc = etapaVista(x) === "documentacao"; return `
+          <button type="button" class="bt-ck-cand" data-id="${x.id}">
+            <b>${esc(x.r.cand.nome)}</b>
+            <span>${doc ? `${pr.ok}/${pr.total} obrigatórios${pz ? ` · prazo ${pz.limite.toLocaleDateString("pt-BR")}${pz.vencido && !pr.completo ? " (vencido)" : ""}` : ""}` : "Aprovado: falta iniciar a documentação"}</span>
+            <i><em style="width:${doc && pr.total ? (pr.ok / pr.total) * 100 : 0}%; background:${pr.completo ? "#2E9E5B" : "#B86A00"}"></em></i>
+          </button>`; }).join("")}</div>`
+          : `<p class="footnote">Ninguém em documentação ainda. Quando um candidato for aprovado no teste prático, ele aparece aqui.</p>`}
+        <details class="bt-ck-itens"><summary>Ver os ${T.DOCS_CANDIDATO.length + T.DOCS_EMPRESA.length} itens do FORM 26</summary>
+          <div class="bt-ck-tit">Documentos do candidato (até 3 dias antes da admissão)</div><ul>${T.DOCS_CANDIDATO.map(item).join("")}</ul>
+          <div class="bt-ck-tit">Responsabilidade da empresa</div><ul>${T.DOCS_EMPRESA.map(item).join("")}</ul>
+        </details>
+        <button type="button" class="btn" id="bt-ck-branco">🖨 Imprimir FORM 26 em branco</button>
+      </div>`;
+    const fechar = () => { modal.innerHTML = ""; };
+    document.getElementById("bt-fundo").onclick = fechar;
+    document.getElementById("bt-ck-fechar").onclick = fechar;
+    document.getElementById("bt-ck-branco").onclick = () => imprimirForm26(null);
+    modal.querySelectorAll(".bt-ck-cand").forEach((b) => b.addEventListener("click", () => { rascunhoAberto.add(b.dataset.id); abrirFicha(b.dataset.id); }));
+  }
+
+  async function acao(item, k) {
+    const obs = document.getElementById("bt-obs")?.value.trim() || "";
+    const data = document.getElementById("bt-data")?.value || "";
+    const dataIso = data ? new Date(data).toISOString() : null;
+    const agora = new Date().toISOString();
+    const passo = {
+      verificacao: (s) => { s.etapa = "verificacao"; delete s.bloqueado_ate; delete s.motivo_bloqueio; },
+      entrevista: (s) => { s.etapa = "entrevista"; s.entrevista_em = dataIso; delete s.bloqueado_ate; delete s.motivo_bloqueio; },
+      libera_cpf: (s) => { s.etapa = "entrevista"; s.entrevista_em = dataIso; },
+      reprova_cpf: (s) => { s.etapa = "bloqueado"; s.motivo_bloqueio = "cpf"; s.bloqueado_ate = T.somaMeses(agora, T.MESES_BLOQUEIO); },
+      banco: (s) => { s.etapa = "banco"; },
+      reativar: (s) => { s.etapa = item.r.desistencia?.etapa || "triagem"; },
+      aprova_entrevista: (s) => { s.etapa = "teste"; s.teste_em = dataIso; },
+      reprova_entrevista: (s) => { s.etapa = "bloqueado"; s.motivo_bloqueio = "entrevista"; s.bloqueado_ate = T.somaMeses(agora, T.MESES_BLOQUEIO); },
+      aprova_teste: (s) => { s.etapa = "aprovado"; },
+      reprova_teste: (s) => { s.etapa = "eliminado"; },
+      documentacao: (s) => { s.etapa = "documentacao"; },
+      contratado: (s) => { s.etapa = "contratado"; },
+      contratado_pend: (s) => { s.etapa = "contratado"; },
+    }[k];
+    const textoObs = [k === "verificacao" ? "Verificação de CPF iniciada" : k === "libera_cpf" ? "Verificação de CPF: liberado na análise humana" : k === "reprova_cpf" ? "Verificação de CPF: reprovado na análise humana" : k === "banco" ? "Aprovado – guardado no Banco de Talentos" : k === "reativar" ? "Processo retomado após desistência" : k === "aprova_entrevista" ? "Aprovado na entrevista" : k === "reprova_entrevista" ? "Reprovado na entrevista" : k === "aprova_teste" ? "Aprovado no teste prático" : k === "reprova_teste" ? "Reprovado no teste prático" : k === "documentacao" ? "Documentação de admissão iniciada" : k === "contratado_pend" ? `Contratado com pendências: ${T.progressoDocs(item.r.docs).faltam.map((d) => d.rot).join("; ")}` : "",
+      dataIso ? `agendado para ${dataHoraBR(dataIso)}` : "", obs].filter(Boolean).join(" · ");
+    if (k === "contratado_pend" && rascunho.has(item.id)) { msg = "⚠ Salve a documentação antes de marcar como contratado."; return render(); }
+    await salvar(item, (n) => {
+      n.status ??= { etapa: "triagem", historico: [] }; passo(n.status); n.status.historico.push({ em: agora, etapa: n.status.etapa, por: session.nome, obs: textoObs });
+      // começa o checklist com o que já se sabe: teste prático aprovado e currículo recebido
+      if (k === "libera_cpf" || k === "reprova_cpf") { n.verificacao = { ...(n.verificacao || {}), decisao: k === "libera_cpf" ? "liberado" : "reprovado", decisao_por: session.nome, decisao_em: agora, decisao_obs: obs }; n.verificacao.parecer = T.situacaoCpf(n.verificacao).parecer; }
+      if (k === "reativar") delete n.desistencia;
+      if (k === "documentacao" && !n.docs) n.docs = { itens: { teste_pratico: "conferido", ...(item.tem_cv ? { curriculo: "entregue" } : {}), cnh: "na" }, dados: {} };
+    });
+  }
+
+  async function salvar(item, mudar, obsHist) {
+    const novo = structuredClone(item.r);
+    mudar(novo);
+    if (obsHist) { novo.status ??= { etapa: "triagem", historico: [] }; novo.status.historico.push({ em: new Date().toISOString(), etapa: novo.status.etapa, por: session.nome, obs: obsHist }); }
+    document.querySelectorAll(".bt-ficha button, .bt-ficha select").forEach((b) => { b.disabled = true; });
+    try {
+      const { sha } = await T.api(null, { acao: "atualizar", id: item.id, sha: item.sha, token: acesso.token, registro: await T.cifrar(novo, acesso.pub) });
+      item.r = novo; item.sha = sha;
+    } catch (e) {
+      msg = `⚠ Não salvei a alteração de ${esc(item.r.cand.nome)}: ${esc(e.message)}`;
+      if (e.status === 403) { T.sair(); acesso = null; return entrar(); }
+    }
+    render();
+  }
+
+  // Currículo em foto não tem texto: OCR (tesseract.js, português) no navegador
+  // do RH — a foto decifrada não sai do computador — e refaz a triagem.
+  async function lerFoto(item) {
+    const b = document.getElementById("bt-ocr"); b.disabled = true; b.textContent = "Lendo a foto… (a 1ª vez demora ~30 s)";
+    try {
+      const env = await T.api({ o: "cv", id: item.id });
+      const arq = await T.decifrar(env, acesso.priv);
+      if (!window.Tesseract) await new Promise((ok, erro) => { const s = document.createElement("script"); s.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"; s.onload = ok; s.onerror = erro; document.head.append(s); });
+      const { data } = await window.Tesseract.recognize(new Blob([T.d64(arq.b64)], { type: arq.tipo }), "por");
+      const texto = String(data?.text || "").trim();
+      if (!texto) { b.disabled = false; b.textContent = "Não achei texto na foto. Abra o currículo e defina a função à mão."; return; }
+      await salvar(item, (n) => {
+        n.texto_cv = texto.slice(0, 60000);
+        const d = T.dadosDoCv(texto);
+        n.cand.email ||= d.email; n.cand.cpf ||= d.cpf; n.cand.cnh ||= d.cnh;
+        n.triagem = T.triar(n.cand, n.texto_cv);
+      }, "Texto da foto lido (OCR) e triagem refeita");
+    } catch (e) { b.disabled = false; b.textContent = `Não consegui ler a foto: ${e.message || e}`; }
+  }
+
+  // Mostra o currículo dentro da ficha (PDF num quadro, foto como imagem) e
+  // dá os links de abrir/baixar; o arquivo só existe decifrado na memória da aba.
+  async function abrirCv(item) {
+    const b = document.getElementById("bt-cv"); b.disabled = true; b.textContent = "Abrindo…";
+    try {
+      const env = await T.api({ o: "cv", id: item.id });
+      const arq = await T.decifrar(env, acesso.priv);
+      const url = URL.createObjectURL(new Blob([T.d64(arq.b64)], { type: arq.tipo }));
+      const pdf = arq.tipo === "application/pdf";
+      b.outerHTML = `<div class="bt-cv">
+        ${pdf ? `<iframe src="${url}" title="Currículo" class="bt-cv-quadro"></iframe>` : `<img src="${url}" alt="Currículo" class="bt-cv-img" />`}
+        <div class="bt-cv-links"><a class="btn" href="${url}" target="_blank" rel="noopener">Abrir em outra aba</a><a class="btn" href="${url}" download="${esc(arq.nome || "curriculo")}">Baixar</a></div></div>`;
+    } catch (e) { b.disabled = false; b.textContent = `Erro ao abrir: ${e.message}`; }
+  }
+
+  // ---------- QR code: cartaz com a marca ----------
+  // Pedido de 03/12: a imagem antiga cortava o texto; agora é um cartaz 1080x1500
+  // (bom pra imprimir em A4 e mandar no WhatsApp) com a logo da Viana & Moura,
+  // desenhada com a mesma geometria do LOGO_MARK_SVG de js/app.js, e a logo
+  // também no centro do QR (correção de erro "H" aguenta até 30% coberto).
+  const LOGO = {
+    linhas: [[36, 48, 36, 60], [80, 3, 80, 11]],
+    poligonos: [
+      [23, 64, 36, 72, 36, 94, 23, 86], [36, 72, 49, 64, 49, 86, 36, 94], [23, 89, 36, 97, 36, 119, 23, 111], [36, 97, 49, 89, 49, 111, 36, 119],
+      [23, 114, 36, 122, 36, 144, 23, 136], [36, 122, 49, 114, 49, 136, 36, 144], [23, 139, 36, 147, 36, 169, 23, 161], [36, 147, 49, 139, 49, 161, 36, 169],
+      [67, 14, 80, 22, 80, 44, 67, 36], [80, 22, 93, 14, 93, 36, 80, 44], [67, 39, 80, 47, 80, 69, 67, 61], [80, 47, 93, 39, 93, 61, 80, 69],
+      [67, 64, 80, 72, 80, 94, 67, 86], [80, 72, 93, 64, 93, 86, 80, 94], [67, 89, 80, 97, 80, 119, 67, 111], [80, 97, 93, 89, 93, 111, 80, 119],
+      [67, 114, 80, 122, 80, 144, 67, 136], [80, 122, 93, 114, 93, 136, 80, 144], [67, 139, 80, 147, 80, 169, 67, 161], [80, 147, 93, 139, 93, 161, 80, 169],
+    ],
+  };
+  // logo com altura h, canto superior esquerdo em (x, y); face esquerda mais clara, como volume
+  function desenharLogo(g, x, y, h, cor, corSombra = cor) {
+    const esc_ = h / 172;
+    g.save(); g.translate(x - 16 * esc_, y); g.scale(esc_, esc_);
+    LOGO.poligonos.forEach((p, i) => {
+      g.beginPath(); g.moveTo(p[0], p[1]); for (let j = 2; j < p.length; j += 2) g.lineTo(p[j], p[j + 1]); g.closePath();
+      g.fillStyle = i % 2 ? corSombra : cor; g.fill();
+    });
+    g.strokeStyle = cor; g.lineWidth = 1.6; g.lineCap = "round";
+    LOGO.linhas.forEach(([a, b, c, d]) => { g.beginPath(); g.moveTo(a, b); g.lineTo(c, d); g.stroke(); });
+    g.restore();
+    return (84 / 172) * h; // largura
+  }
+  const retRedondo = (g, x, y, w, h, r) => { g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); };
+  // texto que diminui a fonte até caber em `max` px
+  function textoCabe(g, txt, x, y, max, tam, peso = "700", familia = "Bahnschrift, 'Arial Narrow', Arial, sans-serif") {
+    let t = tam;
+    do { g.font = `${peso} ${t}px ${familia}`; t -= 2; } while (g.measureText(txt).width > max && t > 10);
+    g.fillText(txt, x, y);
+  }
+
+  function cartaz(qr, { olhos = true, selo = true } = {}) {
+    const W = 1080, H = 1500, CREME = "#FFF7EC", OURO = "#E3B354", OURO_ESC = "#B9862E", VINHO = "#7E2C2F";
+    const cv = Object.assign(document.createElement("canvas"), { width: W, height: H });
+    const g = cv.getContext("2d");
+    // fundo vinho com brilho e círculos, como os cartões do site
+    const fundo = g.createLinearGradient(0, 0, W, H); fundo.addColorStop(0, "#5E1E21"); fundo.addColorStop(0.55, "#8E3236"); fundo.addColorStop(1, "#A23A3E");
+    g.fillStyle = fundo; g.fillRect(0, 0, W, H);
+    g.fillStyle = "rgba(255,255,255,.05)";
+    [[W - 60, 120, 260], [80, H - 140, 220], [W - 140, H - 380, 120]].forEach(([x, y, r]) => { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); });
+    g.globalAlpha = 0.07; desenharLogo(g, W - 300, 230, 560, CREME); g.globalAlpha = 1;
+    // faixa dourada no topo
+    g.fillStyle = OURO; g.fillRect(0, 0, W, 14);
+
+    // marca
+    const lw = desenharLogo(g, 80, 70, 130, OURO, OURO_ESC);
+    g.textAlign = "left"; g.textBaseline = "alphabetic";
+    g.fillStyle = CREME; textoCabe(g, "VIANA & MOURA", 80 + lw + 26, 140, 560, 58, "800");
+    g.fillStyle = OURO; textoCabe(g, "C O N S T R U Ç Õ E S", 80 + lw + 28, 182, 560, 26, "600", "Arial, sans-serif");
+
+    // chamada
+    g.fillStyle = OURO; textoCabe(g, "BANCO DE TALENTOS · VAGAS PARA OBRA", 80, 292, W - 160, 30, "700", "Arial, sans-serif");
+    g.fillStyle = CREME; textoCabe(g, "Trabalhe com a gente!", 76, 380, W - 160, 104, "800");
+    g.fillStyle = "rgba(255,247,236,.85)"; textoCabe(g, "Envie seu currículo pelo celular em 3 minutos.", 80, 438, W - 160, 34, "500", "Arial, sans-serif");
+
+    // funções em "pílulas"
+    const funcoes = ["Servente", "Servente prático", "Pedreiro", "Serviços gerais", "Aux. de suprimentos", "Pintor", "Eletricista", "Marceneiro", "Jovem aprendiz"];
+    g.font = "600 26px Arial, sans-serif";
+    let px = 80, py = 486;
+    funcoes.forEach((f) => {
+      const w = g.measureText(f).width + 36;
+      if (px + w > W - 80) { px = 80; py += 56; }
+      retRedondo(g, px, py, w, 44, 22); g.fillStyle = f === "e mais" ? "rgba(227,179,84,.22)" : "rgba(255,247,236,.13)"; g.fill();
+      g.strokeStyle = "rgba(227,179,84,.55)"; g.lineWidth = 1.5; g.stroke();
+      g.fillStyle = CREME; g.fillText(f, px + 18, py + 31); px += w + 12;
+    });
+
+    // cartão branco com o QR
+    // cartão do tamanho exato do QR (módulos inteiros) + legenda
+    const n = qr.getModuleCount(), mod = Math.floor(560 / n), lq = n * mod;
+    const cy = py + 80, cw = lq + 88, cx = (W - cw) / 2, ch = 44 + lq + 84;
+    g.save(); g.shadowColor = "rgba(20,5,5,.45)"; g.shadowBlur = 40; g.shadowOffsetY = 14;
+    retRedondo(g, cx, cy, cw, ch, 34); g.fillStyle = "#FFFFFF"; g.fill(); g.restore();
+    const qx = cx + 44, qy = cy + 44;
+    g.fillStyle = "#2B1414";
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (qr.isDark(y, x)) g.fillRect(qx + x * mod, qy + y * mod, mod, mod);
+    // olhos do QR em vinho
+    if (olhos) [[0, 0], [n - 7, 0], [0, n - 7]].forEach(([ox, oy]) => {
+      g.fillStyle = "#FFFFFF"; g.fillRect(qx + ox * mod, qy + oy * mod, 7 * mod, 7 * mod);
+      // quadrados (arredondar atrapalhou leitores de QR nos testes); só a cor muda
+      g.fillStyle = VINHO; g.fillRect(qx + ox * mod, qy + oy * mod, 7 * mod, 7 * mod);
+      g.fillStyle = "#FFFFFF"; g.fillRect(qx + (ox + 1) * mod, qy + (oy + 1) * mod, 5 * mod, 5 * mod);
+      g.fillStyle = VINHO; g.fillRect(qx + (ox + 2) * mod, qy + (oy + 2) * mod, 3 * mod, 3 * mod);
+    });
+    // selo da logo no meio do QR (até ~20% da área; o nível H recupera 30%)
+    const sl = Math.round(n * mod * 0.22), sx = qx + (n * mod - sl) / 2, sy = qy + (n * mod - sl) / 2;
+    if (selo) {
+    retRedondo(g, sx - 10, sy - 10, sl + 20, sl + 20, 22); g.fillStyle = "#FFFFFF"; g.fill();
+    retRedondo(g, sx, sy, sl, sl, 16); g.fillStyle = VINHO; g.fill();
+    const lh = sl * 0.78; desenharLogo(g, sx + (sl - (84 / 172) * lh) / 2, sy + (sl - lh) / 2, lh, OURO, OURO_ESC);
+    }
+    g.textAlign = "center"; g.fillStyle = VINHO;
+    textoCabe(g, "Aponte a câmera do celular aqui", W / 2, qy + lq + 54, cw - 60, 34, "700", "Arial, sans-serif");
+
+    // passos
+    const passos = ["Escaneie", "Preencha", "Envie o currículo"], by = Math.min(cy + ch + 74, H - 150), bw = (W - 160 - 40) / 3;
+    passos.forEach((t, i) => {
+      const bx = 80 + i * (bw + 20);
+      g.beginPath(); g.arc(bx + 34, by, 30, 0, Math.PI * 2); g.fillStyle = OURO; g.fill();
+      g.fillStyle = VINHO; g.textAlign = "center"; g.font = "800 32px Bahnschrift, Arial, sans-serif"; g.fillText(String(i + 1), bx + 34, by + 11);
+      g.fillStyle = CREME; g.textAlign = "left"; textoCabe(g, t, bx + 76, by + 11, bw - 80, 30, "700", "Arial, sans-serif");
+    });
+
+    // rodapé com o link
+    g.fillStyle = "rgba(0,0,0,.18)"; g.fillRect(0, H - 92, W, 92);
+    g.fillStyle = "rgba(255,247,236,.8)"; g.textAlign = "center";
+    textoCabe(g, LINK_PUBLICO.replace(/^https?:\/\//, ""), W / 2, H - 38, W - 120, 28, "600", "Arial, sans-serif");
+    return cv;
+  }
+
+  async function mostrarQr() {
+    const modal = document.getElementById("bt-modal");
+    modal.innerHTML = `<div class="bt-fundo" id="bt-fundo"></div><div class="bt-qr-box" role="dialog" aria-label="QR code"><p class="footnote">Gerando…</p></div>`;
+    const box = modal.querySelector(".bt-qr-box");
+    const fechar = () => { modal.innerHTML = ""; };
+    document.getElementById("bt-fundo").onclick = fechar;
+    try {
+      if (!window.qrcode) await new Promise((ok, erro) => { const s = document.createElement("script"); s.src = "https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"; s.onload = ok; s.onerror = erro; document.head.append(s); });
+      const qr = window.qrcode(0, "H"); qr.addData(LINK_PUBLICO); qr.make();
+      const png = cartaz(qr).toDataURL("image/png");
+      box.innerHTML = `
+        <button type="button" class="bt-fechar" id="bt-qr-fechar" aria-label="Fechar">✕</button>
+        <div class="card-title">Cartaz com QR code para candidatos</div>
+        <p class="footnote">Imprima e cole na obra, ou mande a imagem no WhatsApp. Quem escanear abre o formulário e envia o currículo; não vê os outros candidatos.</p>
+        <img src="${png}" alt="Cartaz Trabalhe com a gente, com QR code para enviar currículo" class="bt-qr-img" />
+        <div class="bt-qr-botoes">
+          <a class="btn btn-primary" href="${png}" download="cartaz-banco-de-talentos-viana-moura.png">⬇ Baixar cartaz</a>
+          <button type="button" class="btn" id="bt-imprimir">🖨 Imprimir</button>
+        </div>
+        <div class="bt-link"><input class="select" readonly value="${esc(LINK_PUBLICO)}" id="bt-link" /><button type="button" class="btn" id="bt-copiar">Copiar link</button></div>`;
+      document.getElementById("bt-qr-fechar").onclick = fechar;
+      document.getElementById("bt-copiar").onclick = async (e) => { try { await navigator.clipboard.writeText(LINK_PUBLICO); e.target.textContent = "Copiado ✓"; } catch { document.getElementById("bt-link").select(); } };
+      document.getElementById("bt-imprimir").onclick = () => {
+        const w = window.open("", "_blank");
+        if (!w) return;
+        w.document.write(`<!doctype html><title>Cartaz Banco de Talentos</title><style>@page{size:A4;margin:8mm}html,body{margin:0;height:100%}body{display:flex;align-items:center;justify-content:center}img{max-width:100%;max-height:100%}</style><img src="${png}" onload="setTimeout(()=>print(),200)">`);
+        w.document.close();
+      };
+    } catch {
+      box.innerHTML = `<button type="button" class="bt-fechar" id="bt-qr-fechar">✕</button><p>Não consegui gerar o QR code agora. O link para os candidatos é:</p><p><b>${esc(LINK_PUBLICO)}</b></p>`;
+      document.getElementById("bt-qr-fechar").onclick = fechar;
+    }
+  }
+
+  entrar();
+})();
