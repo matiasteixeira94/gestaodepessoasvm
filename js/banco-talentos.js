@@ -1,5 +1,6 @@
 "use strict";
-// CA-01 · Gestão · Banco de Talentos (pedido do usuário em 2026-12-03).
+// Banco de Talentos (pedido do usuário em 2026-12-03). Mostra uma obra (UGB) por
+// vez; bloqueio e eliminação valem para a pessoa em todas as obras.
 // Currículos chegam pelo QR code (talentos.html) ou pelo RH; a tela faz a
 // triagem (função de obra mais adequada, js/talentos-comum.js) e acompanha o
 // processo: triagem -> entrevista -> teste prático -> aprovado/contratado.
@@ -10,7 +11,7 @@
 // Tudo cifrado; o login já entrega a chave (api/_acessoTalentos.js). A tela só
 // pede a senha se o servidor estiver sem TALENTOS_SENHA.
 (async function () {
-  const session = GP.renderShell({ activeKey: "bancoTalentos", eyebrow: "Gestão · CA-01", title: "Banco de Talentos" });
+  const session = GP.renderShell({ activeKey: "bancoTalentos", title: "Banco de Talentos" });
   if (!session) return;
   const T = window.TALENTOS;
   const content = document.getElementById("gp-content");
@@ -18,7 +19,11 @@
   const dataBR = (iso) => (iso ? new Date(iso).toLocaleDateString("pt-BR") : "—");
   const dataHoraBR = (iso) => (iso ? new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—");
   const idade = (n) => { if (!n) return null; const d = new Date(`${n}T12:00:00`), h = new Date(); let a = h.getFullYear() - d.getFullYear(); if (h < new Date(h.getFullYear(), d.getMonth(), d.getDate())) a--; return a > 13 && a < 90 ? a : null; };
-  const LINK_PUBLICO = `${location.origin}/talentos.html`;
+  const UGB = GP.getUgb().chave;
+  const ugbDe = (x) => x.r.ugb || window.UGB_PADRAO;
+  const daUgb = () => itens.filter((x) => !x.ilegivel && ugbDe(x) === UGB);
+  // o cartaz da CA-01 já impresso usa o link sem ?ugb
+  const LINK_PUBLICO = `${location.origin}/talentos.html${UGB === window.UGB_PADRAO ? "" : `?ugb=${UGB}`}`;
 
   let acesso = null, itens = [], aberto = null, msg = "";
   const rascunho = new Map(); // id -> docs em edição (checklist FORM 26), até clicar em Salvar
@@ -224,7 +229,7 @@
 
   // ---------- tela ----------
   function render() {
-    const todosLegiveis = itens.filter((x) => !x.ilegivel);
+    const todosLegiveis = daUgb();
     const legiveis = todosLegiveis.filter(noPeriodo);
     const cont = Object.fromEntries(Object.keys(T.ETAPAS).map((k) => [k, 0]));
     legiveis.forEach((x) => cont[etapaVista(x)]++);
@@ -248,7 +253,7 @@
       </div>
       <div class="bt-topo">
         <div class="vg-card vg-hero bt-hero">
-          <div class="vg-eyebrow"><span class="vg-pulso"></span>Banco de Talentos · CA-01</div>
+          <div class="vg-eyebrow"><span class="vg-pulso"></span>Banco de Talentos · ${UGB}</div>
           <div class="bt-hero-num"><b>${legiveis.length}</b><span>inscrito${legiveis.length === 1 ? "" : "s"}${st.de || st.ate ? " no período" : ""}</span></div>
           <div class="vg-meta">
             <div>Entrevistados<strong>${legiveis.filter(passouEntrevista).length}</strong>${cont.verificacao + cont.entrevista + cont.teste} em processo agora</div>
@@ -257,7 +262,7 @@
           </div>
           <div class="bt-hero-acoes">
             <button type="button" class="bt-btn-claro" id="bt-qr">▦ QR code para candidatos</button>
-            <a class="bt-btn-claro" href="talentos.html?rh=1" target="_blank" rel="noopener">＋ Cadastrar currículo</a>
+            <a class="bt-btn-claro" href="talentos.html?rh=1&ugb=${UGB}" target="_blank" rel="noopener">＋ Cadastrar currículo</a>
             <button type="button" class="bt-btn-claro bt-btn-destaque" id="bt-checklist">📋 Checklist de documentação</button>
             <button type="button" class="bt-btn-claro" id="bt-banco">★ Banco de talentos (${cont.banco})</button>
             <button type="button" class="bt-btn-claro" id="bt-recarregar">↻ Atualizar</button>
@@ -295,7 +300,7 @@
           : `<p class="footnote" style="padding:12px 0;">${legiveis.length ? "Nenhum candidato neste filtro." : todosLegiveis.length ? "Nenhum currículo enviado neste período." : "Ainda não chegou nenhum currículo. Use o botão QR code para divulgar o link."}</p>`}
         ${itens.some((x) => x.ilegivel) ? `<p class="footnote">${itens.filter((x) => x.ilegivel).length} registro(s) não puderam ser abertos com esta chave.</p>` : ""}
       </div>
-      <p class="footnote">Regras: antes da entrevista o CPF passa pela verificação (registro encontrado vai para análise humana, nunca reprova sozinho). Reprovado na verificação de CPF ou na entrevista fica bloqueado por ${T.MESES_BLOQUEIO} meses; reprovado no teste prático não participa mais. Valem para a mesma pessoa em qualquer envio (CPF, telefone ou e-mail iguais). Currículos guardados criptografados.</p>
+      <p class="footnote">Regras: antes da entrevista o CPF passa pela verificação (registro encontrado vai para análise humana, nunca reprova sozinho). Reprovado na verificação de CPF ou na entrevista fica bloqueado por ${T.MESES_BLOQUEIO} meses; reprovado no teste prático não participa mais. Valem para a mesma pessoa em qualquer envio e em qualquer obra (CPF, telefone ou e-mail iguais). Currículos guardados criptografados.</p>
       <div id="bt-modal"></div>`;
     msg = "";
     ligar();
@@ -686,9 +691,10 @@
             <button type="button" class="btn" id="bt-refazer" title="Recalcula com as regras atuais">Refazer triagem</button>
           </div>
         </section>
-        <section><h4>Setor</h4>
+        <section><h4>Setor e obra</h4>
           <div class="bt-setores" role="group" aria-label="Setor">${T.SETORES.map((s) => `<button type="button" data-setor="${s}" aria-pressed="${r.setor === s}">${s}</button>`).join("")}</div>
           ${r.setor ? "" : `<p class="footnote" style="margin:6px 0 0;">Escolha o setor deste candidato.</p>`}
+          <label class="bt-campo" style="margin:12px 0 0;"><span>Obra (UGB)</span><select class="select" id="bt-ugb">${window.UGBS.map((u) => `<option value="${u.chave}"${u.chave === ugbDe(item) ? " selected" : ""}>${u.chave}</option>`).join("")}</select></label>
         </section>
         <section><h4>Currículo</h4>
           ${Object.keys(c.experiencias || {}).length ? `<ul class="bt-exp">${Object.entries(c.experiencias).map(([k, v]) => `<li><b>${esc(T.rotFuncao(k))}</b> · ${esc(T.EXP.find((e) => e.k === v)?.rot ?? "")}</li>`).join("")}</ul>` : ""}
@@ -726,6 +732,7 @@
     document.getElementById("bt-ocr")?.addEventListener("click", () => lerFoto(item));
     modal.querySelectorAll("[data-acao]").forEach((b) => b.addEventListener("click", () => acao(item, b.dataset.acao)));
     modal.querySelectorAll("[data-setor]").forEach((b) => b.addEventListener("click", () => { const s = b.dataset.setor === r.setor ? "" : b.dataset.setor; salvar(item, (n) => { n.setor = s; }, s ? `Setor: ${s}` : "Setor removido"); }));
+    document.getElementById("bt-ugb").onchange = (e) => { const de = ugbDe(item), para = e.target.value; salvar(item, (n) => { n.ugb = para; }, `Obra: ${de} → ${para}`, () => { aberto = null; msg = `${esc(c.nome)} foi para a obra ${esc(para)}.`; }); };
     ligarEntrevista(item);
     ligarPedidoDocs(item);
     ligarDocs(item);
@@ -848,7 +855,7 @@
   // prazo), os itens do FORM 26 e a impressão em branco.
   function mostrarChecklist() {
     const modal = document.getElementById("bt-modal");
-    const emDoc = itens.filter((x) => !x.ilegivel && ["documentacao", "aprovado"].includes(etapaVista(x)))
+    const emDoc = daUgb().filter((x) => ["documentacao", "aprovado"].includes(etapaVista(x)))
       .sort((a, b) => (etapaVista(a) === "documentacao" ? 0 : 1) - (etapaVista(b) === "documentacao" ? 0 : 1));
     const item = (doc) => `<li><span>${esc(doc.rot)}${doc.obrig ? ` <b class="bt-obrig">*</b>` : ""}</span>${doc.cond || doc.obs ? `<small>${esc([doc.cond, doc.obs].filter(Boolean).join(" "))}</small>` : ""}</li>`;
     modal.innerHTML = `<div class="bt-fundo" id="bt-fundo"></div>
@@ -1089,11 +1096,11 @@
       const png = cartaz(qr).toDataURL("image/png");
       box.innerHTML = `
         <button type="button" class="bt-fechar" id="bt-qr-fechar" aria-label="Fechar">✕</button>
-        <div class="card-title">Cartaz com QR code para candidatos</div>
+        <div class="card-title">Cartaz com QR code para candidatos · ${UGB}</div>
         <p class="footnote">Imprima e cole na obra, ou mande a imagem no WhatsApp. Quem escanear abre o formulário e envia o currículo; não vê os outros candidatos.</p>
         <img src="${png}" alt="Cartaz Trabalhe com a gente, com QR code para enviar currículo" class="bt-qr-img" />
         <div class="bt-qr-botoes">
-          <a class="btn btn-primary" href="${png}" download="cartaz-banco-de-talentos-viana-moura.png">⬇ Baixar cartaz</a>
+          <a class="btn btn-primary" href="${png}" download="cartaz-banco-de-talentos-${UGB}.png">⬇ Baixar cartaz</a>
           <button type="button" class="btn" id="bt-imprimir">🖨 Imprimir</button>
         </div>
         <div class="bt-link"><input class="select" readonly value="${esc(LINK_PUBLICO)}" id="bt-link" /><button type="button" class="btn" id="bt-copiar">Copiar link</button></div>`;

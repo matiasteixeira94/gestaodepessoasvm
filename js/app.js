@@ -5,6 +5,7 @@
 const GP = (() => {
   const SESSION_KEY = "gp_session_v2";
   const THEME_KEY = "gp_theme";
+  const UGB_KEY = "gp_ugb"; // obra escolhida em selecionar-obra.html (lista em js/ugbs.js)
   const IDLE_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutos sem interação → desloga sozinho
 
   const LOGO_MARK_SVG = `<svg class="logomark" viewBox="16 0 84 172" role="img" aria-label="Viana e Moura Construções">
@@ -55,6 +56,9 @@ const GP = (() => {
   function setSession(session) { localStorage.setItem(SESSION_KEY, JSON.stringify(session)); }
   function clearSession() { localStorage.removeItem(SESSION_KEY); sessionStorage.removeItem("gp_talentos_sessao"); }
 
+  const getUgb = () => window.UGBS.find((u) => u.chave === localStorage.getItem(UGB_KEY)) ?? null;
+  function setUgb(chave) { localStorage.setItem(UGB_KEY, chave); }
+
   function logout() {
     clearSession();
     window.location.href = "inicio.html";
@@ -104,6 +108,8 @@ const GP = (() => {
   function renderShell({ activeKey, eyebrow, title, actionsHtml }) {
     const session = getSession();
     if (!session) { window.location.href = "inicio.html"; return null; }
+    const ugb = getUgb();
+    if (!ugb) { window.location.href = "selecionar-obra.html"; return null; }
     wireIdleLogout();
     const mount = document.getElementById("gp-shell");
     if (!mount) return session;
@@ -145,7 +151,7 @@ const GP = (() => {
             <div class="user-avatar">${initials(session.nome)}</div>
             <div class="user-meta">
               <strong>${session.nome}</strong>
-              <span style="display:block; font-size:11px; color:var(--ink-muted);">CA-01 · Gestão</span>
+              <a href="selecionar-obra.html" style="display:block; font-size:11px; color:var(--ink-muted); text-decoration:none;">${ugb.chave} · trocar</a>
             </div>
           </div>
         </div>
@@ -153,7 +159,7 @@ const GP = (() => {
       <div class="main">
         <header class="topbar">
           <div>
-            <div class="topbar-eyebrow">${eyebrow ?? "Gestão de Pessoas"}</div>
+            <div class="topbar-eyebrow">${eyebrow ?? `Gestão de Pessoas · ${ugb.chave}`}</div>
             <h1>${title}</h1>
           </div>
           <div class="topbar-actions">${actionsHtml ?? ""}</div>
@@ -178,7 +184,7 @@ const GP = (() => {
     document.getElementById("gp-sidebar").addEventListener("click", (e) => { if (e.target.closest("a")) close(); });
   }
 
-  return { getSession, setSession, logout, applyStoredTheme, renderShell };
+  return { getSession, setSession, getUgb, setUgb, logout, applyStoredTheme, renderShell };
 })();
 
 GP.applyStoredTheme();

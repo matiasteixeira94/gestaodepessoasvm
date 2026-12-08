@@ -13,6 +13,10 @@
 // desejada, pelas palavras do currículo (PDF) e pelos cursos/NR e CNH.
 window.TALENTOS = (() => {
   const API = "/api/talentos";
+  // O envio público tem limite por IP, então vai do celular direto para a API que
+  // grava (a do Gestão Industrial, que libera este endereço), sem passar pelo
+  // servidor daqui: pelo repasse, todos os candidatos teriam o mesmo IP.
+  const API_ENVIO = location.hostname === "gestaodepessoasvm.vercel.app" ? "https://gestaoindustrialvm.vercel.app/api/talentos" : API;
   const enc = new TextEncoder(), dec = new TextDecoder();
   const b64 = (buf) => { const u = new Uint8Array(buf); let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
   const d64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
@@ -20,7 +24,7 @@ window.TALENTOS = (() => {
 
   async function api(params, corpo) {
     const r = corpo
-      ? await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) })
+      ? await fetch(corpo.acao === "enviar" ? API_ENVIO : API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) })
       : await fetch(`${API}?${new URLSearchParams(params)}`, { cache: "no-store" });
     const j = await r.json().catch(() => ({ ok: false, erro: `HTTP ${r.status}` }));
     if (!r.ok || !j.ok) { const e = new Error(j.erro || `HTTP ${r.status}`); e.status = r.status; throw e; }

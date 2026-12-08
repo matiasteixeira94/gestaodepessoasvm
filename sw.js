@@ -6,8 +6,10 @@
 const CACHE_NAME = "gestao-pessoas-v1";
 const CORE_ASSETS = [
   "inicio.html",
+  "selecionar-obra.html",
   "banco-talentos.html",
   "css/styles.css",
+  "js/ugbs.js",
   "js/app.js",
   "js/talentos-comum.js",
   "js/talentos-entrevista.js",

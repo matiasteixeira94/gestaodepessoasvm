@@ -107,8 +107,8 @@ async function excluirArquivo(caminho, headers) {
 
 // Sem GITHUB_TOKEN, quem lê e grava é a API do sistema Gestão Industrial (mesmos
 // dados, já cifrados; este arquivo e _documentos.js existem lá também, então
-// mudança aqui precisa ir para lá). O formulário do QR code vai direto para lá
-// (redirect em vercel.json), porque o limite de envios é por IP.
+// mudança aqui precisa ir para lá). O formulário do QR code envia direto para lá
+// (API_ENVIO em js/talentos-comum.js), porque o limite de envios é por IP.
 async function repassar(req, res) {
   if (req.method !== "GET" && req.method !== "POST") return res.status(405).json({ ok: false, erro: "Método não permitido" });
   const opcoes = { redirect: "error", signal: AbortSignal.timeout(50_000) };
@@ -133,6 +133,13 @@ async function repassar(req, res) {
 
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
+  // formulário do QR code do site Gestão de Pessoas (ver API_ENVIO em js/talentos-comum.js)
+  if (req.headers.origin === "https://gestaodepessoasvm.vercel.app") {
+    res.setHeader("Access-Control-Allow-Origin", req.headers.origin);
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    res.setHeader("Vary", "Origin");
+    if (req.method === "OPTIONS") return res.status(204).end();
+  }
   const token = process.env.GITHUB_TOKEN;
   if (!token) return repassar(req, res);
   const headers = headersGitHub(token);

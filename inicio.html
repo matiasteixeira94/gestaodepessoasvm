@@ -105,7 +105,7 @@
   <script src="js/app.js"></script>
   <script>
     "use strict";
-    if (GP.getSession()) window.location.href = "banco-talentos.html";
+    if (GP.getSession()) window.location.href = "selecionar-obra.html";
 
     const passoSenha = document.getElementById("login-form");
     const erroSenha = document.getElementById("login-error");
@@ -140,7 +140,7 @@
         GP.setSession(session);
         // abre o Banco de Talentos sem pedir senha (ver js/talentos-comum.js)
         if (dados.talentos) sessionStorage.setItem("gp_talentos_sessao", JSON.stringify(dados.talentos));
-        window.location.href = "banco-talentos.html";
+        window.location.href = "selecionar-obra.html";
       } catch {
         erroSenha.textContent = "Falha de conexão. Tente novamente.";
       } finally {

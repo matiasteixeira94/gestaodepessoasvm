@@ -10,6 +10,7 @@
   const T = window.TALENTOS;
   const main = document.getElementById("principal");
   const origemRh = new URLSearchParams(location.search).has("rh");
+  const ugb = window.UGBS.find((u) => u.chave === new URLSearchParams(location.search).get("ugb"))?.chave ?? window.UGB_PADRAO; // obra do QR code
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   let pub;
   try { pub = await T.publica(); } catch (e) {
@@ -20,7 +21,7 @@
   main.innerHTML = `
     <form id="f" novalidate>
       <div class="bloco">
-        <h2><span class="n">1</span>Seu currículo</h2>
+        <h2><span class="n">1</span>${origemRh ? `Currículo · obra ${ugb}` : "Seu currículo"}</h2>
         <label class="arquivo" id="caixa-arquivo"><input type="file" name="arquivo" accept="application/pdf,image/*">
           <span class="arq-icone" id="arq-icone">📄</span>
           <b id="arq-titulo">Toque aqui para enviar o currículo</b><small id="arq-sub">PDF ou foto do currículo · até 2 MB</small></label>
@@ -82,7 +83,7 @@
     const cand = { nome: v("nome").replace(/\s+/g, " "), telefone: v("telefone"), email: doCv.email, cpf: doCv.cpf, cnh: doCv.cnh };
     const agora = new Date().toISOString();
     const registro = {
-      cand, origem: origemRh ? "RH" : "QR code", enviado_em: agora, consentimento_lgpd: agora,
+      cand, ugb, origem: origemRh ? "RH" : "QR code", enviado_em: agora, consentimento_lgpd: agora,
       texto_cv: lido.texto, arquivo: { nome: lido.arquivo.nome, tipo: lido.arquivo.tipo },
       triagem: T.triar(cand, lido.texto),
       status: { etapa: "triagem", historico: [{ em: agora, etapa: "triagem", obs: origemRh ? "Cadastrado pelo RH" : "Currículo enviado pelo QR code" }] },
@@ -91,7 +92,7 @@
       await T.api(null, { acao: "enviar", registro: await T.cifrar(registro, pub), cv: await T.cifrar(lido.arquivo, pub) });
       main.innerHTML = `<div class="bloco fim"><div class="ok">✓</div><h2>Currículo enviado!</h2>
         <p>Obrigado, ${esc(cand.nome.split(" ")[0])}. Nossa equipe vai analisar e, se o seu perfil combinar com uma vaga, entramos em contato pelo WhatsApp <b>${esc(cand.telefone)}</b>.</p>
-        ${origemRh ? `<p><a href="talentos.html?rh=1">Cadastrar outro currículo</a></p>` : ""}</div>`;
+        ${origemRh ? `<p><a href="talentos.html?rh=1&ugb=${ugb}">Cadastrar outro currículo</a></p>` : ""}</div>`;
       window.scrollTo({ top: 0 });
     } catch (e) {
       btn.disabled = false; btn.textContent = "Enviar currículo";

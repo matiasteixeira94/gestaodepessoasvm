@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Selecionar obra · Gestão de Pessoas</title>
+<link rel="stylesheet" href="css/styles.css" />
+<link rel="manifest" href="manifest.json" />
+<meta name="theme-color" content="#A23A3E" />
+<link rel="icon" type="image/png" sizes="512x512" href="assets/icons/icon-512.png" />
+<link rel="apple-touch-icon" href="assets/icons/icon-192.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="Gestão de Pessoas" />
+<style>
+  html, body { height: 100%; }
+
+  /* Mesmo fundo geométrico de inicio.html (ver assets/images/fundo-entrada.svg
+     e o comentário lá) — pedido do usuário em 2026-08-30 pra ficar
+     consistente nas 3 telas de entrada. */
+  .login-hero {
+    position: relative; min-height: 100vh; overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+    padding: 24px;
+    background: #A23A3E url("assets/images/fundo-entrada.svg") center / cover no-repeat;
+  }
+
+  .login-title {
+    position: relative; z-index: 1;
+    font-family: var(--font-display); font-weight: 600; color: #FBF1E3;
+    font-size: clamp(22px, 3.4vw, 30px); margin-bottom: 18px; text-align: center;
+    text-shadow: 0 2px 10px rgba(0,0,0,0.45);
+  }
+  .login-wrap { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; }
+
+  .cidade-card {
+    width: min(640px, calc(100vw - 48px));
+    background: var(--surface-raised); border-radius: 18px;
+    box-shadow: 0 24px 60px rgba(30, 14, 12, 0.28);
+    padding: 32px 28px 26px;
+    display: flex; flex-direction: column; align-items: center; gap: 20px;
+  }
+  .cidade-logo { width: 128px; height: auto; }
+  .cidade-sub { font-size: 13px; color: var(--ink-secondary); text-align: center; margin-top: -8px; }
+  .cidade-grid {
+    width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 10px;
+  }
+  /* Cidades agrupadas por região (Agreste / RMR) — pedido do usuário em
+     2026-09-25. Cada região é uma caixa com a mesma grade de botões dentro. */
+  .cidade-grid.regioes { display: flex; flex-direction: column; gap: 14px; }
+  .regiao-box {
+    border: 1px solid var(--border-strong); border-radius: 16px; padding: 14px 14px 16px;
+    background: var(--surface);
+  }
+  .regiao-titulo {
+    font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+    color: var(--ink-secondary); margin-bottom: 10px;
+  }
+  .regiao-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 10px; }
+  .cidade-opt {
+    display: flex; flex-direction: column; align-items: center; gap: 4px;
+    padding: 18px 10px; border-radius: 14px; border: 1px solid var(--border-strong);
+    background: var(--page); color: var(--ink); cursor: pointer; text-align: center;
+    font-family: inherit; transition: border-color .12s ease, background .12s ease, box-shadow .12s ease;
+    box-shadow: 0 6px 16px rgba(30, 14, 12, 0.06);
+  }
+  .cidade-opt:hover { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 10px 22px rgba(30, 14, 12, 0.12); }
+  .cidade-opt-label { font-size: 15px; font-weight: 700; }
+  .cidade-sair {
+    font-size: 12.5px; color: var(--ink-muted); background: none; border: none;
+    cursor: pointer; font-family: inherit; padding: 2px;
+  }
+  .cidade-sair:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+  <div class="login-hero">
+    <div class="login-wrap">
+      <h1 class="login-title" id="cidade-titulo">Qual obra você quer ver?</h1>
+      <div class="cidade-card">
+        <img class="cidade-logo" src="assets/images/logo-viana-moura.png" alt="Viana &amp; Moura Construções" />
+        <div class="cidade-sub" id="cidade-boas-vindas"></div>
+        <div class="cidade-grid regioes" id="cidade-grid"></div>
+        <button class="cidade-sair" id="cidade-sair" type="button">Sair</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/ugbs.js"></script>
+  <script src="js/app.js"></script>
+  <script>
+    "use strict";
+    const session = GP.getSession();
+    if (!session) window.location.href = "inicio.html";
+    document.getElementById("cidade-boas-vindas").textContent = session ? `Olá, ${session.nome.split(" ")[0]}.` : "";
+    const grid = document.getElementById("cidade-grid");
+    grid.innerHTML = [...new Set(UGBS.map((u) => u.regiao))].map((regiao) => `
+      <div class="regiao-box">
+        <div class="regiao-titulo">${regiao}</div>
+        <div class="regiao-grid">
+          ${UGBS.filter((u) => u.regiao === regiao).map((u) => `
+            <button type="button" class="cidade-opt" data-ugb="${u.chave}"><span class="cidade-opt-label">${u.label}</span></button>`).join("")}
+        </div>
+      </div>`).join("");
+    grid.querySelectorAll("[data-ugb]").forEach((b) => b.addEventListener("click", () => {
+      GP.setUgb(b.dataset.ugb);
+      window.location.href = "banco-talentos.html";
+    }));
+    document.getElementById("cidade-sair").addEventListener("click", GP.logout);
+  </script>
+</body>
+</html>
