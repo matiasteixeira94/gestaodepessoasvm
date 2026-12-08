@@ -263,9 +263,7 @@ window.TALENTOS = (() => {
   const formatarCpf = (v) => { const d = String(v ?? "").replace(/\D/g, ""); return d.length === 11 ? `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}` : String(v ?? ""); };
   const FONTES_CPF = [
     { id: "tjpe", rot: "TJPE · certidão de distribuição (ações criminais)", url: "https://www.tjpe.jus.br/", obrig: true, dica: "Portal do TJPE → Certidões. Pesquise pelo CPF e nome." },
-    { id: "trf5", rot: "TRF5 · Justiça Federal (certidão criminal)", url: "https://www.trf5.jus.br/", dica: "Certidão negativa criminal da Justiça Federal da 5ª Região." },
     { id: "bnmp", rot: "CNJ · BNMP (mandados de prisão)", url: "https://portalbnmp.cnj.jus.br/", dica: "Banco Nacional de Medidas Penais e Prisões." },
-    { id: "pf", rot: "Polícia Federal · antecedentes criminais", url: "https://www.gov.br/pt-br/servicos/emitir-certidao-de-antecedentes-criminais", dica: "Certidão de antecedentes criminais (gov.br)." },
   ];
   const RESULTADOS_CPF = {
     "": { rot: "Não consultado", cor: "#A89F99" },
