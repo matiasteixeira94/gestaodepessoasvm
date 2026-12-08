@@ -1,14 +1,15 @@
 // Documentos de admissão enviados pelo candidato (pedido de 08/12/2026), usados
 // por api/talentos.js. Ficam CIFRADOS no branch de dados, como os currículos:
-//   d/<id>/link.json                 { hash, expira }: hash da chave do link do candidato
+//   d/<id>/link.json                 { hash, expira, nome }: hash da chave do link e o nome do
+//                                    candidato, que só a chave do link decifra
 //   d/<id>/<doc>.<data>-<rand>.json  arquivo cifrado { k, iv, dados }
 // O link (documentos.html#c=<id>&k=<chave>) só permite ENVIAR e ver quais tipos
 // já foram enviados. Listar e abrir exige o token do RH.
 //
-// POST { acao:"link_docs", id, hash, expira, token }     RH: cria ou troca o link
+// POST { acao:"link_docs", id, hash, expira, nome, token }  RH: cria ou troca o link
 // POST { acao:"docs_recebidos", id, token }              RH -> { arquivos: [{ nome, doc, em }] }
 // POST { acao:"abrir_doc", id, nome, token }             RH -> { k, iv, dados }
-// POST { acao:"docs_enviados", id, chave }               candidato -> { enviados: { doc: quantidade } }
+// POST { acao:"docs_enviados", id, chave }               candidato -> { enviados: { doc: quantidade }, nome }
 // POST { acao:"enviar_doc", id, chave, doc, arquivo }    candidato
 //
 // Este arquivo é igual nos repositórios gestaodepessoasvm e matiasdev.
@@ -45,13 +46,14 @@ export async function caminhosDocs(id, headers) {
   return [`d/${id}/link.json`, ...nomes.map((n) => `d/${id}/${n}`)]; // o link sai primeiro: ninguém envia durante a exclusão
 }
 
+// devolve o link.json se a chave confere e não venceu; senão, null
 async function linkValido(id, chave, headers) {
-  if (typeof chave !== "string" || !HEX64.test(chave)) return false;
+  if (typeof chave !== "string" || !HEX64.test(chave)) return null;
   let link;
   try { link = JSON.parse((await lerArquivoBrutoGitHub(`d/${id}/link.json`, headers, BRANCH_TALENTOS)).toString("utf8")); }
-  catch (e) { if (e.status === 404) return false; throw e; }
+  catch (e) { if (e.status === 404) return null; throw e; }
   const recebido = createHash("sha256").update(Buffer.from(chave, "hex")).digest();
-  return timingSafeEqual(Buffer.from(link.hash, "hex"), recebido) && new Date(link.expira) > new Date();
+  return timingSafeEqual(Buffer.from(link.hash, "hex"), recebido) && new Date(link.expira) > new Date() ? link : null;
 }
 
 export async function tratarDocs(body, res, { headers, ip, tokenValido, envelopeOk }) {
@@ -61,12 +63,13 @@ export async function tratarDocs(body, res, { headers, ip, tokenValido, envelope
   if (acao === "docs_enviados" || acao === "enviar_doc") {
     // Pelo site novo, todos chegam com o IP da Vercel: limite folgado por IP e outro por candidato.
     if (limiteExcedido(`docs-ip:${ip}`, { max: 1000, janelaMs: 15 * 60 * 1000 })) return erro(429, "Muitos envios agora. Tente de novo em alguns minutos.");
-    if (!(await linkValido(id, body.chave, headers))) return erro(403, "Este link não vale mais. Peça um link novo para a equipe da Viana & Moura.");
+    const link = await linkValido(id, body.chave, headers);
+    if (!link) return erro(403, "Este link não vale mais. Peça um link novo para a equipe da Viana & Moura.");
     const arquivos = await arquivosDe(id, headers);
     if (acao === "docs_enviados") {
       const enviados = {};
       arquivos.forEach((n) => { const d = n.match(NOME_OK)[1]; enviados[d] = (enviados[d] || 0) + 1; });
-      return res.status(200).json({ ok: true, enviados });
+      return res.status(200).json({ ok: true, enviados, nome: link.nome ?? null });
     }
     if (!DOC_OK.test(String(body.doc)) || !envelopeOk(body.arquivo, MAX_DOC)) return erro(400, "Arquivo inválido ou grande demais (máx. 2 MB).");
     if (arquivos.length >= MAX_ARQUIVOS) return erro(400, "Limite de arquivos atingido. Fale com a equipe da Viana & Moura.");
@@ -92,7 +95,8 @@ export async function tratarDocs(body, res, { headers, ip, tokenValido, envelope
   const dias = (new Date(body.expira) - Date.now()) / 864e5;
   if (!HEX64.test(String(body.hash)) || !(dias > 0 && dias <= MAX_DIAS_LINK)) return erro(400, "Link inválido.");
   const caminho = `d/${id}/link.json`, sha = await shaArquivoGitHub(caminho, headers, BRANCH_TALENTOS);
-  const texto = JSON.stringify({ hash: body.hash, expira: body.expira }), msg = `Banco de Talentos: link de documentos de ${id}`;
+  const n = body.nome, nome = [n?.iv, n?.dados].every((x) => typeof x === "string" && /^[A-Za-z0-9+/=]{1,600}$/.test(x)) ? { iv: n.iv, dados: n.dados } : undefined;
+  const texto = JSON.stringify({ hash: body.hash, expira: body.expira, nome }), msg = `Banco de Talentos: link de documentos de ${id}`;
   if (sha) await gravarArquivoGitHub(caminho, texto, sha, msg, headers, { branch: BRANCH_TALENTOS });
   else await gravarNovo(caminho, texto, msg, headers);
   return res.status(200).json({ ok: true });

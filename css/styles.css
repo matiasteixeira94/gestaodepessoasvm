@@ -1585,3 +1585,4 @@ table.data.bt-tab { min-width: 760px; }
 .bt-recebidos li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
 .bt-recebidos small { display: block; color: var(--ink-muted); }
 .bt-recebidos .bt-cv { flex-basis: 100%; }
+.bt-pag { font-size: 12px; font-weight: 600; color: var(--accent); }

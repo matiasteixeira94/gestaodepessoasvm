@@ -48,6 +48,14 @@ window.TALENTOS = (() => {
     const k = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
     return JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: d64(env.iv) }, k, d64(env.dados))));
   }
+  // Nome do candidato no link de documentos: cifrado com a própria chave do link,
+  // para a página mostrar de quem é sem o nome aparecer no endereço nem no servidor.
+  const chaveNome = async (chave) => crypto.subtle.importKey("raw", await crypto.subtle.digest("SHA-256", enc.encode(`nome:${chave}`)), "AES-GCM", false, ["encrypt", "decrypt"]);
+  async function cifrarNome(nome, chave) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    return { iv: b64(iv), dados: b64(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await chaveNome(chave), enc.encode(nome))) };
+  }
+  async function decifrarNome(env, chave) { return dec.decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: d64(env.iv) }, await chaveNome(chave), d64(env.dados))); }
   const pbkdf2 = async (senha, sal, iter) => {
     const base = await crypto.subtle.importKey("raw", enc.encode(senha), "PBKDF2", false, ["deriveBits"]);
     return crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: d64(sal), iterations: iter }, base, 256);
@@ -361,7 +369,7 @@ window.TALENTOS = (() => {
     c.email ? `mail:${semAcento(c.email).trim()}` : null,
   ].filter(Boolean);
 
-  return { api, chave, publica, cifrar, decifrar, abrir, sair, lerArquivo, MAX_ARQUIVO, FUNCOES, EXP, CURSOS, triar, dadosDoCv, rotFuncao, idadeDe,
+  return { api, chave, publica, cifrar, decifrar, cifrarNome, decifrarNome, abrir, sair, lerArquivo, MAX_ARQUIVO, FUNCOES, EXP, CURSOS, triar, dadosDoCv, rotFuncao, idadeDe,
     SETORES, FASES, MOTIVOS_DESISTENCIA, cpfValido, formatarCpf, FONTES_CPF, RESULTADOS_CPF, situacaoCpf,
     DOCS_CANDIDATO, DOCS_EMPRESA, DOC_STATUS, progressoDocs, emergenciaOk, PARENTESCOS,
     ETAPAS, MESES_BLOQUEIO, somaMeses, etapaAtual, chavesPessoa, semAcento, b64, d64 };

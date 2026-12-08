@@ -591,7 +591,7 @@
       const b = ev.target; b.disabled = true; b.textContent = "Gerando…";
       const hex = (u) => [...u].map((x) => x.toString(16).padStart(2, "0")).join("");
       const ch = crypto.getRandomValues(new Uint8Array(32)), expira = new Date(Date.now() + DIAS_LINK * 864e5).toISOString();
-      try { await T.api(null, { acao: "link_docs", id: item.id, token: acesso.token, expira, hash: hex(new Uint8Array(await crypto.subtle.digest("SHA-256", ch))) }); }
+      try { await T.api(null, { acao: "link_docs", id: item.id, token: acesso.token, expira, nome: await T.cifrarNome(item.r.cand.nome, hex(ch)), hash: hex(new Uint8Array(await crypto.subtle.digest("SHA-256", ch))) }); }
       catch (e) { b.disabled = false; b.textContent = `Não gerei o link: ${e.message} Tentar de novo`; return; }
       salvar(item, (n) => { n.docs_link = { chave: hex(ch), expira }; }, "Link para envio de documentos gerado");
     });
@@ -612,38 +612,50 @@
     const ordem = { documentacao: 0, aprovado: 1, contratado: 2 };
     const gente = daUgb().filter((x) => ["aprovado", "documentacao"].includes(etapaVista(x)) || (etapaVista(x) === "contratado" && !T.progressoDocs(x.r.docs).completo))
       .sort((a, b) => ordem[etapaVista(a)] - ordem[etapaVista(b)] || a.r.cand.nome.localeCompare(b.r.cand.nome, "pt-BR"));
-    const antes = daUgb().filter((x) => ["triagem", "liberado", "verificacao", "entrevista", "teste"].includes(etapaVista(x))).length;
+    const antes = daUgb().filter((x) => ["teste", "entrevista", "verificacao", "triagem", "liberado"].includes(etapaVista(x)));
+    const kpi = (id, rot, n, sub) => `<div><span>${rot}</span><b id="${id}">${n}</b><small>${sub}</small></div>`;
     content.innerHTML = `
       ${msg ? `<div class="card bt-msg">${msg}</div>` : ""}
       <div class="card">
         <div class="section-head" style="margin-bottom:8px;"><h2>Documentos de admissão · ${UGB}</h2><span class="chip chip-neutral">${gente.length} candidato(s)</span></div>
-        <p class="footnote" style="margin:0 0 12px;">Clique no candidato para gerar o link, mandar a mensagem no WhatsApp e abrir os documentos que ele enviou.</p>
-        <div class="bt-docs-acoes"><a class="btn" href="documentos.html#previa" target="_blank" rel="noopener">👁 Ver a página que o candidato abre</a><button type="button" class="btn" id="bt-ed-form">🖨 Imprimir FORM 26 em branco</button><button type="button" class="btn" id="bt-ed-atualizar">↻ Atualizar</button></div>
+        <div class="bt-kpis">${kpi("bt-k1", "Falta pedir", gente.filter((x) => !x.r.docs_pedido).length, "aprovados sem pedido")}${kpi("bt-k2", "Aguardando", "…", "pedido feito, nada chegou")}${kpi("bt-k3", "Para conferir", "…", "chegou arquivo novo")}${kpi("bt-k4", "Completos", gente.filter((x) => T.progressoDocs(x.r.docs).completo).length, "todos os obrigatórios")}</div>
+        <p class="footnote" style="margin:12px 0;">Cada link é de um candidato só: o que chega por ele cai sozinho na linha e na ficha dessa pessoa. Clique no nome para gerar o link, mandar no WhatsApp e abrir os documentos.</p>
+        <div class="bt-docs-acoes"><a class="btn" href="documentos.html#previa" target="_blank" rel="noopener">👁 Testar a página do candidato (não grava)</a><button type="button" class="btn" id="bt-ed-form">🖨 Imprimir FORM 26 em branco</button><button type="button" class="btn" id="bt-ed-atualizar">↻ Atualizar</button></div>
       </div>
       <div class="card">${gente.length ? `<div class="table-wrap"><table class="data bt-tab"><thead><tr><th>Candidato</th><th>Pedido</th><th>Recebidos pelo link</th><th>Checklist (FORM 26)</th></tr></thead><tbody>
         ${gente.map((x) => { const r = x.r, pr = T.progressoDocs(r.docs), pz = prazoDocs(r.docs), l = r.docs_link; return `<tr class="bt-linha" data-id="${x.id}" tabindex="0">
           <td><div class="bt-nome"><b>${esc(r.cand.nome)}</b><small>${esc(T.rotFuncao(funcaoDe(r)))} · ${esc(T.ETAPAS[etapaVista(x)].rot)}</small></div></td>
-          <td>${r.docs_pedido ? `✓ ${dataBR(r.docs_pedido.em)}` : "⚠ Falta pedir"}<small>${!l ? "link ainda não gerado" : linkDe(x) ? `link vale até ${dataBR(l.expira)}` : "link vencido"}</small></td>
+          <td>${r.docs_pedido ? `✓ ${dataBR(r.docs_pedido.em)}` : "⚠ Falta pedir"}<small>${!l ? "link ainda não gerado" : linkDe(x) ? `link vale até ${dataBR(l.expira)}` : "link vencido"}</small>${linkDe(x) ? `<a class="bt-pag" href="${esc(linkDe(x))}" target="_blank" rel="noopener">abrir a página dele ↗</a>` : ""}</td>
           <td data-rec="${x.id}">${l ? "Verificando…" : "—"}</td>
           <td>${pr.ok}/${pr.total} obrigatórios<div class="bt-ader"><i style="width:${(pr.ok / pr.total) * 100}%; background:${pr.completo ? "#2E9E5B" : "#B86A00"}"></i></div>${pz ? `<small>prazo ${pz.limite.toLocaleDateString("pt-BR")}${pz.vencido && !pr.completo ? " · VENCIDO" : ""}</small>` : ""}</td></tr>`; }).join("")}</tbody></table></div>`
-        : `<p class="footnote" style="padding:12px 0;">Nenhum candidato aprovado no teste prático nesta obra ainda.${antes ? ` ${antes} em etapas anteriores: quando forem aprovados, aparecem aqui.` : ""}</p>`}</div>
+        : `<p class="footnote" style="padding:12px 0;">Nenhum candidato aprovado no teste prático nesta obra ainda.</p>`}</div>
+      ${antes.length ? `<div class="card"><div class="section-head" style="margin-bottom:8px;"><h2>Próximos</h2><span class="chip chip-neutral">${antes.length} em etapas anteriores</span></div>
+        <p class="footnote" style="margin:0 0 10px;">Os documentos são pedidos depois da aprovação no teste prático. Quando isso acontecer, o candidato sobe para a lista acima.</p>
+        <div class="table-wrap"><table class="data bt-tab"><tbody>${antes.map((x) => `<tr class="bt-linha" data-id="${x.id}" tabindex="0"><td><div class="bt-nome"><b>${esc(x.r.cand.nome)}</b><small>${esc(T.rotFuncao(funcaoDe(x.r)))}</small></div></td><td>${chipEtapa(etapaVista(x), subEtapa(x))}</td></tr>`).join("")}</tbody></table></div></div>` : ""}
       <div id="bt-modal"></div>`;
     msg = "";
-    const abre = (id) => { abrirFicha(id); document.querySelector(".bt-pedido, .bt-docs")?.scrollIntoView(); };
+    const abre = (id) => { abrirFicha(id); document.querySelector(".bt-pedido")?.scrollIntoView(); };
     document.getElementById("bt-ed-form").onclick = () => imprimirForm26(null);
     document.getElementById("bt-ed-atualizar").onclick = () => { recebidos.clear(); carregar(); };
     content.querySelectorAll(".bt-linha").forEach((tr) => {
-      tr.addEventListener("click", () => abre(tr.dataset.id));
-      tr.addEventListener("keydown", (e) => { if (e.key === "Enter") abre(tr.dataset.id); });
+      tr.addEventListener("click", (e) => { if (!e.target.closest("a")) abre(tr.dataset.id); });
+      tr.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target === tr) abre(tr.dataset.id); });
     });
-    gente.filter((x) => x.r.docs_link).forEach(async (x) => {
+    let conferir = 0, falhou = false;
+    const chegou = new Set(), nomeDoc = (k) => (k === "emergencia" ? "Contato de emergência" : (T.DOCS_CANDIDATO.find((d) => d.id === k)?.rot ?? k).replace(/ \(.*\)/, ""));
+    Promise.all(gente.filter((x) => x.r.docs_link).map(async (x) => {
       const cel = content.querySelector(`[data-rec="${x.id}"]`);
       try {
         const lista = recebidos.get(x.id) ?? (await T.api(null, { acao: "docs_recebidos", id: x.id, token: acesso.token })).arquivos;
         recebidos.set(x.id, lista);
         const novos = novosDe(x, lista).length;
-        cel.innerHTML = lista.length ? `<b>${lista.length} arquivo(s)</b><small>${novos ? `⚠ ${novos} item(ns) para conferir` : "tudo no checklist"}</small>` : "Nada ainda";
-      } catch { cel.textContent = "Não consegui verificar"; }
+        if (lista.length) chegou.add(x.id);
+        if (novos) conferir++;
+        cel.innerHTML = lista.length ? `<b>${lista.length} arquivo(s)</b><small>${esc([...new Set(lista.map((a) => nomeDoc(a.doc)))].join(", "))}</small><small>${novos ? `⚠ ${novos} item(ns) para conferir` : "✓ tudo no checklist"}</small>` : "Nada ainda";
+      } catch { falhou = true; cel.textContent = "Não consegui verificar"; }
+    })).then(() => {
+      const por = (id, n) => { const el = document.getElementById(id); if (el) el.textContent = falhou ? "—" : n; };
+      por("bt-k2", gente.filter((x) => x.r.docs_pedido && !chegou.has(x.id) && !T.progressoDocs(x.r.docs).completo).length); por("bt-k3", conferir);
     });
     if (aberto) abrirFicha(aberto);
   }
