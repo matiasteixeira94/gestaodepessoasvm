@@ -53,7 +53,7 @@ const GP = (() => {
     return s;
   }
   function setSession(session) { localStorage.setItem(SESSION_KEY, JSON.stringify(session)); }
-  function clearSession() { localStorage.removeItem(SESSION_KEY); }
+  function clearSession() { localStorage.removeItem(SESSION_KEY); sessionStorage.removeItem("gp_talentos_sessao"); }
 
   function logout() {
     clearSession();
@@ -178,7 +178,7 @@ const GP = (() => {
     document.getElementById("gp-sidebar").addEventListener("click", (e) => { if (e.target.closest("a")) close(); });
   }
 
-  return { getSession, setSession, applyStoredTheme, renderShell };
+  return { getSession, setSession, logout, applyStoredTheme, renderShell };
 })();
 
 GP.applyStoredTheme();

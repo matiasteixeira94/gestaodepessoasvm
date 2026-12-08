@@ -15,6 +15,7 @@
 // POST { acao:"excluir", id, token }                    RH
 import { createHash, timingSafeEqual, randomBytes } from "node:crypto";
 import { obterIp, limiteExcedido } from "./_rateLimit.js";
+import { API_GESTAO_INDUSTRIAL } from "./_acessoTalentos.js";
 import { REPO, BRANCH_TALENTOS, headersGitHub, lerArquivoGitHub, lerArquivoBrutoGitHub, gravarArquivoGitHub, shaArquivoGitHub } from "./_github.js";
 
 const TIMEOUT_MS = 15_000;
@@ -106,8 +107,6 @@ async function excluirArquivo(caminho, headers) {
 // dados, já cifrados). Limites de lá: lista sem páginas e currículo acima de
 // ~550 KB é guardado, mas não abre. O formulário do QR code vai direto para lá
 // (redirect em vercel.json), porque o limite de envios é por IP.
-const API_GESTAO_INDUSTRIAL = "https://gestaoindustrialvm.vercel.app/api/talentos";
-
 async function repassar(req, res) {
   if (req.method !== "GET" && req.method !== "POST") return res.status(405).json({ ok: false, erro: "Método não permitido" });
   const opcoes = { redirect: "error", signal: AbortSignal.timeout(50_000) };

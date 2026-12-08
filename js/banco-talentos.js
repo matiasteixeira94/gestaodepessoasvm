@@ -7,7 +7,8 @@
 //   - reprovou na ENTREVISTA: bloqueado para nova entrevista por 6 meses;
 //   - reprovou no TESTE PRÁTICO: não participa mais de seleção.
 // As regras valem para a PESSOA (mesmo CPF, telefone ou e-mail em outro envio).
-// Tudo cifrado; a tela pede a senha do Banco de Talentos (não é a do login).
+// Tudo cifrado; o login já entrega a chave (api/_acessoTalentos.js). A tela só
+// pede a senha se o servidor estiver sem TALENTOS_SENHA.
 (async function () {
   const session = GP.renderShell({ activeKey: "bancoTalentos", eyebrow: "Gestão · CA-01", title: "Banco de Talentos" });
   if (!session) return;
@@ -32,6 +33,8 @@
   async function entrar() {
     try { acesso = await T.abrir(); } catch { T.sair(); acesso = null; }
     if (acesso) return carregar();
+    // aba nova ou sessão antiga, sem a chave: entra de novo em vez de pedir a senha
+    if ((await fetch("/api/login", { cache: "no-store" }).then((r) => r.json()).catch(() => ({}))).semSenha) return GP.logout();
     let semChave = false;
     try { await T.chave(); } catch { semChave = true; }
     content.innerHTML = semChave

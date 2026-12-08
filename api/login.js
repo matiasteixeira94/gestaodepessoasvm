@@ -5,10 +5,14 @@
 // 2026-10-02). Sem WhatsApp/Z-API (removido em 2026-07-24).
 import { USUARIOS } from "./_usuarios.js";
 import { validarNoExtranet, ExtranetIndisponivel } from "./_extranet.js";
+import { acessoTalentos } from "./_acessoTalentos.js";
 import { verificarSenha } from "./_senha.js";
 import { obterIp, limiteExcedido } from "./_rateLimit.js";
 
 export default async function handler(req, res) {
+  res.setHeader("Cache-Control", "no-store");
+  // A tela pergunta se o login já basta para abrir o Banco de Talentos.
+  if (req.method === "GET") return res.status(200).json({ ok: true, semSenha: !!(await acessoTalentos()) });
   if (req.method !== "POST") return res.status(405).json({ erro: "Método não permitido" });
 
   const ip = obterIp(req);
@@ -24,6 +28,7 @@ export default async function handler(req, res) {
       ok: true,
       usuario: encontrado.usuario,
       nome: encontrado.nome,
+      talentos: await acessoTalentos(),
     });
   }
 
@@ -33,7 +38,7 @@ export default async function handler(req, res) {
   try {
     const extranet = await validarNoExtranet(login, String(senha));
     if (!extranet) return res.status(401).json({ erro: "Usuário ou senha inválidos." });
-    return res.status(200).json({ ok: true, usuario: login.toLowerCase(), nome: extranet.nome, origem: "extranet" });
+    return res.status(200).json({ ok: true, usuario: login.toLowerCase(), nome: extranet.nome, origem: "extranet", talentos: await acessoTalentos() });
   } catch (e) {
     if (!(e instanceof ExtranetIndisponivel)) throw e;
     console.error("login extranet:", e.message);

@@ -138,6 +138,8 @@
         if (!resposta.ok) { erroSenha.textContent = dados.erro || "Usuário ou senha inválidos."; return; }
         const session = { usuario: dados.usuario, nome: dados.nome };
         GP.setSession(session);
+        // abre o Banco de Talentos sem pedir senha (ver js/talentos-comum.js)
+        if (dados.talentos) sessionStorage.setItem("gp_talentos_sessao", JSON.stringify(dados.talentos));
         window.location.href = "banco-talentos.html";
       } catch {
         erroSenha.textContent = "Falha de conexão. Tente novamente.";

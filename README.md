@@ -3,7 +3,7 @@
 Banco de Talentos: currículos pelo QR code, triagem por função de obra e processo seletivo.
 
 - `inicio.html`: login
-- `banco-talentos.html`: tela do RH (pede também a senha do Banco de Talentos)
+- `banco-talentos.html`: tela do RH (abre com o login; sem `TALENTOS_SENHA`, pede a senha do Banco de Talentos)
 - `talentos.html`: formulário público do QR code
 - `api/`: funções da Vercel
 
@@ -13,6 +13,7 @@ Banco de Talentos: currículos pelo QR code, triagem por função de obra e proc
 |---|---|
 | `GITHUB_TOKEN` | ler e gravar os currículos cifrados (Contents: read and write no repositório de dados). Sem ele, os dados passam pela API do sistema Gestão Industrial; ao configurar, remover o redirect de `/talentos.html` em `vercel.json` |
 | `EXTRANET_CLIENT_SECRET` | opcional: login direto no Extranet. Sem ela, o login é conferido pelo sistema Gestão Industrial |
+| `TALENTOS_SENHA` | senha do Banco de Talentos: com ela, qualquer login válido abre os currículos sem digitar a senha |
 | `USUARIOS_JSON` | contas locais (formato em `api/_usuarios.js`) |
 | `TALENTOS_REPO`, `TALENTOS_BRANCH` | opcionais: onde os dados ficam (padrão em `api/_github.js`) |
 
