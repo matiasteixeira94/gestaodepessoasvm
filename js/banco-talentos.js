@@ -634,6 +634,18 @@
       document.getElementById("bt-qd-copiar").onclick = async (e) => { try { await navigator.clipboard.writeText(link); e.target.textContent = "Copiado ✓"; } catch { e.target.textContent = "Não consegui copiar"; } };
     } catch (e) { caixa(`<p>Não consegui gerar o QR code: ${esc(e?.message || "sem internet. Tente de novo.")}</p>`); }
   }
+  // botão fixo da tela Envio de Documentos: escolhe de quem é o QR code
+  function escolherQr(gente, antes) {
+    const modal = document.getElementById("bt-modal");
+    const lista = (l, attr) => l.map((x) => `<button type="button" class="btn bt-esc" ${attr}="${x.id}"><b>${esc(x.r.cand.nome)}</b><small>${esc(T.ETAPAS[etapaVista(x)].rot)}</small></button>`).join("");
+    modal.innerHTML = `<div class="bt-fundo" id="bt-fundo"></div><div class="bt-qr-box" role="dialog" aria-label="Escolher candidato"><button type="button" class="bt-fechar" id="bt-qr-fechar" aria-label="Fechar">✕</button>
+      <div class="card-title">QR code de qual candidato?</div>
+      ${gente.length ? lista(gente, "data-esc") : `<p class="footnote" style="margin:0;">Ninguém foi aprovado no teste prático nesta obra ainda. O QR code libera assim que você aprovar.</p>`}
+      ${antes.length ? `<p class="footnote" style="margin:6px 0 0;"><b>Ainda em etapas anteriores.</b> Clique para abrir a ficha e avançar:</p>${lista(antes, "data-ficha")}` : ""}</div>`;
+    document.getElementById("bt-fundo").onclick = document.getElementById("bt-qr-fechar").onclick = () => { modal.innerHTML = ""; };
+    modal.querySelectorAll("[data-esc]").forEach((b) => { b.onclick = () => mostrarQrDocs(itens.find((x) => x.id === b.dataset.esc)); });
+    modal.querySelectorAll("[data-ficha]").forEach((b) => { b.onclick = () => abrirFicha(b.dataset.ficha); });
+  }
   function ligarPedidoDocs(item) {
     if (item.r.docs_link) {
       mostrarRecebidos(item);
@@ -672,7 +684,7 @@
         <div class="section-head" style="margin-bottom:8px;"><h2>Documentos de admissão · ${UGB}</h2><span class="chip chip-neutral">${gente.length} candidato(s)</span></div>
         <div class="bt-kpis">${kpi("bt-k1", "Falta pedir", gente.filter((x) => !x.r.docs_pedido).length, "aprovados sem pedido")}${kpi("bt-k2", "Aguardando", "…", "pedido feito, nada chegou")}${kpi("bt-k3", "Para conferir", "…", "entregues, falta o RH olhar")}${kpi("bt-k4", "Completos", gente.filter((x) => T.progressoDocs(x.r.docs).completo).length, "todos os obrigatórios")}</div>
         <p class="footnote" style="margin:12px 0;">Cada link é de um candidato só: o que chega por ele cai sozinho na linha e na ficha dessa pessoa. Clique em <b>Gerar QR code</b> para ele enviar na hora, ou no nome para mandar o link no WhatsApp e abrir os documentos.</p>
-        <div class="bt-docs-acoes"><a class="btn" href="documentos.html#previa" target="_blank" rel="noopener">👁 Testar a página do candidato (não grava)</a><button type="button" class="btn" id="bt-ed-form">🖨 Imprimir FORM 26 em branco</button><button type="button" class="btn" id="bt-ed-atualizar">↻ Atualizar</button></div>
+        <div class="bt-docs-acoes"><button type="button" class="btn btn-primary" id="bt-ed-qr">▦ Gerar QR code para o candidato</button><a class="btn" href="documentos.html#previa" target="_blank" rel="noopener">👁 Testar a página do candidato (não grava)</a><button type="button" class="btn" id="bt-ed-form">🖨 Imprimir FORM 26 em branco</button><button type="button" class="btn" id="bt-ed-atualizar">↻ Atualizar</button></div>
       </div>
       <div class="card">${gente.length ? `<div class="table-wrap"><table class="data bt-tab"><thead><tr><th>Candidato</th><th>Pedido</th><th>Recebidos pelo link</th><th>Checklist (FORM 26)</th><th>QR code</th></tr></thead><tbody>
         ${gente.map((x) => { const r = x.r, pr = T.progressoDocs(r.docs), pz = prazoDocs(r.docs), l = r.docs_link; return `<tr class="bt-linha" data-id="${x.id}" tabindex="0">
@@ -689,6 +701,7 @@
     msg = "";
     const abre = (id) => { abrirFicha(id); document.querySelector(".bt-pedido")?.scrollIntoView(); };
     content.querySelectorAll("[data-qr]").forEach((b) => b.addEventListener("click", () => mostrarQrDocs(itens.find((x) => x.id === b.dataset.qr))));
+    document.getElementById("bt-ed-qr").onclick = () => escolherQr(gente, antes);
     document.getElementById("bt-ed-form").onclick = () => imprimirForm26(null);
     document.getElementById("bt-ed-atualizar").onclick = () => { recebidos.clear(); carregar(); };
     content.querySelectorAll(".bt-linha").forEach((tr) => {

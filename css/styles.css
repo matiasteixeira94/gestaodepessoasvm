@@ -1590,3 +1590,5 @@ table.data.bt-tab { min-width: 760px; }
 .bt-ficha section.bt-passo { border: 1px solid color-mix(in srgb, var(--cor) 45%, transparent); border-left: 5px solid var(--cor); border-radius: 12px; padding: 12px 14px; background: color-mix(in srgb, var(--cor) 6%, var(--surface-raised)); }
 .bt-passo h4 { color: var(--cor); }
 .bt-botoes-fim { margin: 12px 0 4px; }
+.bt-esc { display: flex; justify-content: space-between; align-items: center; gap: 10px; text-align: left; flex-shrink: 0; }
+.bt-esc small { color: var(--text-muted, #8A6A5A); font-weight: 400; }
