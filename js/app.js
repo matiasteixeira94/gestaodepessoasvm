@@ -36,9 +36,11 @@ const GP = (() => {
   const NAV_ICONS = {
     bancoTalentos: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="7" r="4"/><path d="M2 21v-2a5 5 0 0 1 5-5h4"/><path d="m17.5 13 1.3 2.7 2.9.4-2.1 2 .5 2.9-2.6-1.4-2.6 1.4.5-2.9-2.1-2 2.9-.4Z"/></svg>',
   };
+  NAV_ICONS.envioDocumentos = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M12 18v-6"/><path d="m9 15 3-3 3 3"/></svg>';
   // Tela nova: acrescentar o item aqui e o ícone acima.
   const NAV_ITEMS = [
     { key: "bancoTalentos", href: "banco-talentos.html", label: "Banco de Talentos" },
+    { key: "envioDocumentos", href: "envio-documentos.html", label: "Envio de Documentos" },
   ];
 
   function getSession() {

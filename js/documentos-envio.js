@@ -10,10 +10,11 @@
   const h = new URLSearchParams(location.hash.slice(1)), id = h.get("c") || "", chave = h.get("k") || "";
   const aviso = (t) => { main.innerHTML = `<div class="bloco"><div class="erro" style="margin:0;">${esc(t)}</div></div>`; };
   addEventListener("hashchange", () => location.reload());
-  if (!id || !chave) return aviso("Link incompleto. Abra o link que a equipe da Viana & Moura mandou no seu WhatsApp.");
+  const previa = location.hash === "#previa"; // exemplo aberto pelo RH: mostra a página, não envia nada
+  if (!previa && (!id || !chave)) return aviso("Link incompleto. Abra o link que a equipe da Viana & Moura mandou no seu WhatsApp.");
 
-  let pub, enviados;
-  try {
+  let pub, enviados = {};
+  if (!previa) try {
     pub = await T.publica();
     ({ enviados } = await T.api(null, { acao: "docs_enviados", id, chave }));
   } catch (e) { return aviso(e.status === 403 || e.status === 400 ? "Este link não vale mais. Peça um link novo para a equipe da Viana & Moura." : "Não consegui abrir agora. Verifique a internet e tente de novo."); }
@@ -24,7 +25,7 @@
   const linha = (d) => `<div class="doc${enviados[d.id] ? " ok" : ""}" data-doc="${d.id}">
       <div><b>${esc(d.rot.replace(/ \(cópia\)/, ""))}</b>${d.cond || d.obs ? `<small>${esc([d.cond, d.obs].filter(Boolean).join(" "))}</small>` : ""}<span class="sit" role="status">${situacao(enviados[d.id])}</span></div>
       <label class="botao"><input type="file" accept="application/pdf,image/*" multiple><span>${enviados[d.id] ? "Enviar mais" : "Enviar"}</span></label></div>`;
-  main.innerHTML = `
+  main.innerHTML = `${previa ? `<div class="bloco"><b>Exemplo.</b> É esta página que o candidato vê. Aqui os botões não enviam; cada candidato recebe um link só dele.</div>` : ""}
     <div class="bloco"><p class="progresso" id="prog"></p><p class="dica">Toque em <b>Enviar</b> e tire uma foto ou escolha o arquivo. Se tiver frente e verso, mande as duas fotos. Pode parar e continuar depois pelo mesmo link.</p></div>
     <div class="bloco"><h2><span class="n">1</span>Obrigatórios</h2>${sempre.map(linha).join("")}</div>
     <div class="bloco"><h2><span class="n">2</span>Só se for o seu caso</h2>${casos.map(linha).join("")}</div>
@@ -43,6 +44,7 @@
     document.getElementById("prog").innerHTML = ok === total ? "<b>✓ Tudo certo!</b> Você enviou todos os obrigatórios. Veja se algum item da parte 2 é o seu caso." : `<b>${ok} de ${total}</b> obrigatórios enviados`;
   };
   progresso();
+  if (previa) { main.querySelectorAll("input, select, button").forEach((x) => { x.disabled = true; }); return; }
 
   const mandar = async (doc, conteudo) => {
     await T.api(null, { acao: "enviar_doc", id, chave, doc, arquivo: await T.cifrar(conteudo, pub) });

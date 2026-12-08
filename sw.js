@@ -8,6 +8,7 @@ const CORE_ASSETS = [
   "inicio.html",
   "selecionar-obra.html",
   "banco-talentos.html",
+  "envio-documentos.html",
   "css/styles.css",
   "js/ugbs.js",
   "js/app.js",

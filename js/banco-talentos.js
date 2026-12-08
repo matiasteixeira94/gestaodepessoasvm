@@ -11,7 +11,9 @@
 // Tudo cifrado; o login já entrega a chave (api/_acessoTalentos.js). A tela só
 // pede a senha se o servidor estiver sem TALENTOS_SENHA.
 (async function () {
-  const session = GP.renderShell({ activeKey: "bancoTalentos", title: "Banco de Talentos" });
+  // envio-documentos.html usa este mesmo arquivo, com outra lista (telaDocumentos)
+  const TELA_DOCS = document.body.dataset.tela === "documentos";
+  const session = GP.renderShell(TELA_DOCS ? { activeKey: "envioDocumentos", title: "Envio de Documentos" } : { activeKey: "bancoTalentos", title: "Banco de Talentos" });
   if (!session) return;
   const T = window.TALENTOS;
   const content = document.getElementById("gp-content");
@@ -229,6 +231,7 @@
 
   // ---------- tela ----------
   function render() {
+    if (TELA_DOCS) return telaDocumentos();
     const todosLegiveis = daUgb();
     const legiveis = todosLegiveis.filter(noPeriodo);
     const cont = Object.fromEntries(Object.keys(T.ETAPAS).map((k) => [k, 0]));
@@ -603,6 +606,53 @@
       registrar();
     });
   }
+  // ---------- tela Envio de Documentos (pedido de 08/12) ----------
+  // Quem passou no teste prático: link gerado, pedido feito e o que já chegou.
+  function telaDocumentos() {
+    const ordem = { documentacao: 0, aprovado: 1, contratado: 2 };
+    const gente = daUgb().filter((x) => ["aprovado", "documentacao"].includes(etapaVista(x)) || (etapaVista(x) === "contratado" && !T.progressoDocs(x.r.docs).completo))
+      .sort((a, b) => ordem[etapaVista(a)] - ordem[etapaVista(b)] || a.r.cand.nome.localeCompare(b.r.cand.nome, "pt-BR"));
+    const antes = daUgb().filter((x) => ["triagem", "liberado", "verificacao", "entrevista", "teste"].includes(etapaVista(x))).length;
+    content.innerHTML = `
+      ${msg ? `<div class="card bt-msg">${msg}</div>` : ""}
+      <div class="card">
+        <div class="section-head" style="margin-bottom:8px;"><h2>Documentos de admissão · ${UGB}</h2><span class="chip chip-neutral">${gente.length} candidato(s)</span></div>
+        <p class="footnote" style="margin:0 0 12px;">Clique no candidato para gerar o link, mandar a mensagem no WhatsApp e abrir os documentos que ele enviou.</p>
+        <div class="bt-docs-acoes"><a class="btn" href="documentos.html#previa" target="_blank" rel="noopener">👁 Ver a página que o candidato abre</a><button type="button" class="btn" id="bt-ed-form">🖨 Imprimir FORM 26 em branco</button><button type="button" class="btn" id="bt-ed-atualizar">↻ Atualizar</button></div>
+      </div>
+      <div class="card">${gente.length ? `<div class="table-wrap"><table class="data bt-tab"><thead><tr><th>Candidato</th><th>Pedido</th><th>Recebidos pelo link</th><th>Checklist (FORM 26)</th></tr></thead><tbody>
+        ${gente.map((x) => { const r = x.r, pr = T.progressoDocs(r.docs), pz = prazoDocs(r.docs), l = r.docs_link; return `<tr class="bt-linha" data-id="${x.id}" tabindex="0">
+          <td><div class="bt-nome"><b>${esc(r.cand.nome)}</b><small>${esc(T.rotFuncao(funcaoDe(r)))} · ${esc(T.ETAPAS[etapaVista(x)].rot)}</small></div></td>
+          <td>${r.docs_pedido ? `✓ ${dataBR(r.docs_pedido.em)}` : "⚠ Falta pedir"}<small>${!l ? "link ainda não gerado" : linkDe(x) ? `link vale até ${dataBR(l.expira)}` : "link vencido"}</small></td>
+          <td data-rec="${x.id}">${l ? "Verificando…" : "—"}</td>
+          <td>${pr.ok}/${pr.total} obrigatórios<div class="bt-ader"><i style="width:${(pr.ok / pr.total) * 100}%; background:${pr.completo ? "#2E9E5B" : "#B86A00"}"></i></div>${pz ? `<small>prazo ${pz.limite.toLocaleDateString("pt-BR")}${pz.vencido && !pr.completo ? " · VENCIDO" : ""}</small>` : ""}</td></tr>`; }).join("")}</tbody></table></div>`
+        : `<p class="footnote" style="padding:12px 0;">Nenhum candidato aprovado no teste prático nesta obra ainda.${antes ? ` ${antes} em etapas anteriores: quando forem aprovados, aparecem aqui.` : ""}</p>`}</div>
+      <div id="bt-modal"></div>`;
+    msg = "";
+    const abre = (id) => { abrirFicha(id); document.querySelector(".bt-pedido, .bt-docs")?.scrollIntoView(); };
+    document.getElementById("bt-ed-form").onclick = () => imprimirForm26(null);
+    document.getElementById("bt-ed-atualizar").onclick = () => { recebidos.clear(); carregar(); };
+    content.querySelectorAll(".bt-linha").forEach((tr) => {
+      tr.addEventListener("click", () => abre(tr.dataset.id));
+      tr.addEventListener("keydown", (e) => { if (e.key === "Enter") abre(tr.dataset.id); });
+    });
+    gente.filter((x) => x.r.docs_link).forEach(async (x) => {
+      const cel = content.querySelector(`[data-rec="${x.id}"]`);
+      try {
+        const lista = recebidos.get(x.id) ?? (await T.api(null, { acao: "docs_recebidos", id: x.id, token: acesso.token })).arquivos;
+        recebidos.set(x.id, lista);
+        const novos = novosDe(x, lista).length;
+        cel.innerHTML = lista.length ? `<b>${lista.length} arquivo(s)</b><small>${novos ? `⚠ ${novos} item(ns) para conferir` : "tudo no checklist"}</small>` : "Nada ainda";
+      } catch { cel.textContent = "Não consegui verificar"; }
+    });
+    if (aberto) abrirFicha(aberto);
+  }
+  // tipos que chegaram pelo link e ainda estão pendentes no checklist
+  function novosDe(item, lista) {
+    const d = docsDe(item);
+    return [...new Set(lista.map((x) => x.doc))].filter((k) => (k === "emergencia" ? !T.emergenciaOk(d.dados) : T.DOCS_CANDIDATO.some((x) => x.id === k) && ["pendente", undefined].includes(d.itens?.[k])));
+  }
+
   // Arquivos que chegaram pelo link: abrir (decifra só na memória da aba) e
   // passar para o checklist como "Entregue" (o RH confere e salva).
   async function mostrarRecebidos(item) {
@@ -614,8 +664,7 @@
     if (!caixa) return;
     if (!lista?.length) { caixa.innerHTML = `<p class="footnote">O candidato ainda não enviou nada.</p>`; return; }
     const rot = (k) => (k === "emergencia" ? "Contato de emergência" : T.DOCS_CANDIDATO.find((d) => d.id === k)?.rot ?? k);
-    const d = docsDe(item), emerg = lista.filter((x) => x.doc === "emergencia").at(-1);
-    const novos = [...new Set(lista.map((x) => x.doc))].filter((k) => (k === "emergencia" ? !T.emergenciaOk(d.dados) : T.DOCS_CANDIDATO.some((x) => x.id === k) && ["pendente", undefined].includes(d.itens?.[k])));
+    const emerg = lista.filter((x) => x.doc === "emergencia").at(-1), novos = novosDe(item, lista);
     caixa.innerHTML = `<ul class="bt-recebidos">${lista.map((x) => `<li><span><b>${esc(rot(x.doc))}</b><small>${dataHoraBR(x.em)}</small></span><button type="button" class="btn" data-arq="${esc(x.nome)}">Abrir</button></li>`).join("")}</ul>
       ${novos.length ? `<button type="button" class="btn btn-primary" id="bt-rec-marcar">Passar ${novos.length} item(ns) para o checklist</button>` : ""}`;
     const abrir = async (nome) => T.decifrar(await T.api(null, { acao: "abrir_doc", id: item.id, nome, token: acesso.token }), acesso.priv);
