@@ -1586,3 +1586,4 @@ table.data.bt-tab { min-width: 760px; }
 .bt-recebidos small { display: block; color: var(--ink-muted); }
 .bt-recebidos .bt-cv { flex-basis: 100%; }
 .bt-pag { font-size: 12px; font-weight: 600; color: var(--accent); }
+.bt-auto { font-size: 11.5px; font-weight: 700; color: #2E9E5B; white-space: nowrap; }

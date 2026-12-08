@@ -8,6 +8,7 @@
 //
 // POST { acao:"link_docs", id, hash, expira, nome, token }  RH: cria ou troca o link
 // POST { acao:"docs_recebidos", id, token }              RH -> { arquivos: [{ nome, doc, em }] }
+// POST { acao:"docs_recebidos", id, todos:true, token }  RH -> { todos: { <id>: [{ nome, doc, em }] } } numa consulta só
 // POST { acao:"abrir_doc", id, nome, token }             RH -> { k, iv, dados }
 // POST { acao:"docs_enviados", id, chave }               candidato -> { enviados: { doc: quantidade }, nome }
 // POST { acao:"enviar_doc", id, chave, doc, arquivo }    candidato
@@ -81,11 +82,19 @@ export async function tratarDocs(body, res, { headers, ip, tokenValido, envelope
 
   if (!(await tokenValido(body.token, headers))) return erro(403, "Senha do Banco de Talentos inválida.");
   if (acao === "docs_recebidos") {
-    const arquivos = (await arquivosDe(id, headers)).map((nome) => {
+    const info = (nome) => {
       const [, doc, d] = nome.match(NOME_OK);
       return { nome, doc, em: `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}T${d.slice(8, 10)}:${d.slice(10, 12)}:${d.slice(12)}Z` };
-    });
-    return res.status(200).json({ ok: true, arquivos });
+    };
+    if (!body.todos) return res.status(200).json({ ok: true, arquivos: (await arquivosDe(id, headers)).map(info) });
+    const r = await fetch(`https://api.github.com/repos/${REPO}/git/trees/${encodeURIComponent(`${BRANCH_TALENTOS}:d`)}?recursive=1`, { headers, signal: AbortSignal.timeout(15_000) });
+    if (!r.ok && r.status !== 404) throw new Error(`Listagem de documentos falhou: HTTP ${r.status}`);
+    const todos = {};
+    for (const p of r.ok ? (await r.json()).tree.map((f) => f.path).sort() : []) {
+      const [dono, nome] = p.split("/");
+      if (nome && NOME_OK.test(nome)) (todos[dono] ??= []).push(info(nome));
+    }
+    return res.status(200).json({ ok: true, todos });
   }
   if (acao === "abrir_doc") {
     if (!NOME_OK.test(String(body.nome))) return erro(400, "Documento inválido.");

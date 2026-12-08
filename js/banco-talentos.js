@@ -32,6 +32,7 @@
   const E = window.ENTREVISTA, RASC = "gp_talentos_entrevista_"; // roteiro de entrevista
   const rascunhoEnt = new Map(); // id -> entrevista em digitação
   let tRasc;
+  const marcando = new Set(); // ids com o checklist automático gravando
   const recebidos = new Map(); // id -> arquivos que o candidato mandou pelo link
   const rascunhoAberto = new Set(); // fichas com o checklist aberto (pra não fechar ao marcar um item)
   const st = { busca: "", funcao: "", setor: "", etapa: "", ordem: "recentes", fase: "", de: "", ate: "" };
@@ -90,7 +91,9 @@
         catch { return { id: b.id, sha: b.sha, criado_em: b.criado_em, ilegivel: true }; }
       }));
       await recuperarRascunhos();
+      const temDocs = await buscarRecebidos();
       render();
+      if (temDocs) marcarRecebidos();
     } catch (e) {
       content.innerHTML = `<div class="card"><p class="footnote">Não consegui carregar os currículos (${esc(e.message)}). <button class="btn" id="bt-tentar">Tentar de novo</button></p></div>`;
       document.getElementById("bt-tentar").onclick = carregar;
@@ -575,9 +578,51 @@
       ${link ? `<label class="bt-campo"><span>Link deste candidato para enviar os documentos (vale até ${dataBR(item.r.docs_link.expira)})</span><input class="select" id="bt-pd-link" value="${esc(link)}" readonly /></label>`
         : `<p class="bt-aviso" id="bt-pd-lembrete">⚠ ${item.r.docs_link ? "O link venceu. Gere outro" : "Lembre do link: gere o link"} antes de mandar a mensagem.</p><button type="button" class="btn btn-primary" id="bt-pd-gerar" style="margin-bottom:10px;">🔗 Gerar link para envio dos documentos</button>`}
       <label class="bt-campo"><span>Mensagem (pode editar)</span><textarea class="select" id="bt-pd-msg" rows="9">${esc(mensagemDocs(item, link))}</textarea></label>
-      <div class="bt-docs-acoes">${zap ? `<button type="button" class="btn${link ? " btn-primary" : ""}" id="bt-pd-zap">Abrir no WhatsApp</button>` : ""}<button type="button" class="btn" id="bt-pd-copiar">Copiar mensagem</button></div>
+      <div class="bt-docs-acoes">${zap ? `<button type="button" class="btn${link ? " btn-primary" : ""}" id="bt-pd-zap">Abrir no WhatsApp</button>` : ""}<button type="button" class="btn" id="bt-pd-qr">▦ QR code</button><button type="button" class="btn" id="bt-pd-copiar">Copiar mensagem</button></div>
       <p class="footnote" style="margin:6px 0 0;">Ao abrir no WhatsApp ou copiar, o pedido fica registrado na ficha. Quem envia é você.</p>` : ""}
       ${item.r.docs_link ? `<div class="bt-docs-grupo">Documentos recebidos pelo link <button type="button" class="bt-atalho" id="bt-rec-atualizar">↻ Atualizar</button></div><div id="bt-recebidos"><p class="footnote">Verificando…</p></div>` : ""}</section>`;
+  }
+  async function gerarLink(item, pedido = false) {
+    const hex = (u) => [...u].map((x) => x.toString(16).padStart(2, "0")).join("");
+    const ch = crypto.getRandomValues(new Uint8Array(32)), expira = new Date(Date.now() + DIAS_LINK * 864e5).toISOString();
+    await T.api(null, { acao: "link_docs", id: item.id, token: acesso.token, expira, nome: await T.cifrarNome(item.r.cand.nome, hex(ch)), hash: hex(new Uint8Array(await crypto.subtle.digest("SHA-256", ch))) });
+    if (!recebidos.has(item.id)) recebidos.set(item.id, []);
+    await salvar(item, (n) => { n.docs_link = { chave: hex(ch), expira }; if (pedido) n.docs_pedido ??= { em: new Date().toISOString(), por: session.nome }; }, `Link para envio de documentos gerado${pedido ? " (QR code)" : ""}`);
+  }
+  // QR code do link do candidato (pedido de 08/12): ele aponta a câmera na hora, ou
+  // o RH manda a imagem. É um por pessoa; um QR geral não diria de quem é o documento.
+  async function mostrarQrDocs(item) {
+    const voltar = aberto, modal = () => document.getElementById("bt-modal");
+    aberto = null;
+    const fechar = () => { modal().innerHTML = ""; if (voltar) abrirFicha(voltar); else render(); };
+    const caixa = (html) => {
+      modal().innerHTML = `<div class="bt-fundo" id="bt-fundo"></div><div class="bt-qr-box" role="dialog" aria-label="QR code do candidato"><button type="button" class="bt-fechar" id="bt-qr-fechar" aria-label="Fechar">✕</button>${html}</div>`;
+      document.getElementById("bt-fundo").onclick = document.getElementById("bt-qr-fechar").onclick = fechar;
+    };
+    caixa(`<p class="footnote">Gerando…</p>`);
+    try {
+      if (!window.qrcode) await new Promise((ok, erro) => { const s = document.createElement("script"); s.src = "https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"; s.onload = ok; s.onerror = erro; document.head.append(s); });
+      if (!linkDe(item)) await gerarLink(item, true);
+      else if (!item.r.docs_pedido) await salvar(item, (n) => { n.docs_pedido = { em: new Date().toISOString(), por: session.nome }; }, "Documentos obrigatórios solicitados por QR code");
+      const link = linkDe(item);
+      if (!link) throw new Error("a ficha não foi salva. Atualize a tela e tente de novo.");
+      const qr = window.qrcode(0, "M"); qr.addData(link); qr.make();
+      const W = 720, H = 960, cv = Object.assign(document.createElement("canvas"), { width: W, height: H }), g = cv.getContext("2d");
+      const n = qr.getModuleCount(), m = Math.floor(540 / n), x0 = Math.round((W - m * n) / 2), y0 = 240;
+      g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.fillStyle = "#7E2C2F"; g.fillRect(0, 0, W, 130);
+      g.textAlign = "center"; g.fillStyle = "#FFF7EC"; textoCabe(g, "Envie seus documentos", W / 2, 82, W - 80, 48, "700", "Arial, sans-serif");
+      g.fillStyle = "#2B1414"; textoCabe(g, item.r.cand.nome, W / 2, 195, W - 80, 38, "700", "Arial, sans-serif");
+      for (let l = 0; l < n; l++) for (let c = 0; c < n; c++) if (qr.isDark(l, c)) g.fillRect(x0 + c * m, y0 + l * m, m, m);
+      textoCabe(g, "Aponte a câmera do celular", W / 2, 845, W - 80, 32, "700", "Arial, sans-serif");
+      textoCabe(g, `Este código é só seu. Vale até ${dataBR(item.r.docs_link.expira)}.`, W / 2, 890, W - 80, 25, "400", "Arial, sans-serif");
+      textoCabe(g, "Viana & Moura Construções", W / 2, 928, W - 80, 22, "400", "Arial, sans-serif");
+      const png = cv.toDataURL("image/png");
+      caixa(`<div class="card-title">QR code de ${esc(item.r.cand.nome)}</div>
+        <p class="footnote">Mostre para o candidato apontar a câmera, ou baixe e mande a imagem no WhatsApp. O que ele enviar cai na ficha dele.</p>
+        <img src="${png}" alt="QR code para ${esc(item.r.cand.nome)} enviar os documentos" class="bt-qr-img" />
+        <div class="bt-qr-botoes"><a class="btn btn-primary" href="${png}" download="qrcode-documentos-${esc(T.semAcento(item.r.cand.nome).replace(/[^a-z0-9]+/g, "-"))}.png">⬇ Baixar QR code</a><button type="button" class="btn" id="bt-qd-copiar">Copiar link</button></div>`);
+      document.getElementById("bt-qd-copiar").onclick = async (e) => { try { await navigator.clipboard.writeText(link); e.target.textContent = "Copiado ✓"; } catch { e.target.textContent = "Não consegui copiar"; } };
+    } catch (e) { caixa(`<p>Não consegui gerar o QR code: ${esc(e?.message || "sem internet. Tente de novo.")}</p>`); }
   }
   function ligarPedidoDocs(item) {
     if (item.r.docs_link) {
@@ -589,12 +634,9 @@
     document.getElementById("bt-pd-link")?.addEventListener("focus", (e) => e.target.select());
     document.getElementById("bt-pd-gerar")?.addEventListener("click", async (ev) => {
       const b = ev.target; b.disabled = true; b.textContent = "Gerando…";
-      const hex = (u) => [...u].map((x) => x.toString(16).padStart(2, "0")).join("");
-      const ch = crypto.getRandomValues(new Uint8Array(32)), expira = new Date(Date.now() + DIAS_LINK * 864e5).toISOString();
-      try { await T.api(null, { acao: "link_docs", id: item.id, token: acesso.token, expira, nome: await T.cifrarNome(item.r.cand.nome, hex(ch)), hash: hex(new Uint8Array(await crypto.subtle.digest("SHA-256", ch))) }); }
-      catch (e) { b.disabled = false; b.textContent = `Não gerei o link: ${e.message} Tentar de novo`; return; }
-      salvar(item, (n) => { n.docs_link = { chave: hex(ch), expira }; }, "Link para envio de documentos gerado");
+      try { await gerarLink(item); } catch (e) { b.disabled = false; b.textContent = `Não gerei o link: ${e.message} Tentar de novo`; }
     });
+    document.getElementById("bt-pd-qr").addEventListener("click", () => mostrarQrDocs(item));
     const registrar = () => salvar(item, (n) => { n.docs_pedido = { em: new Date().toISOString(), por: session.nome }; }, `Documentos obrigatórios solicitados${linkDe(item) ? " com o link de envio" : ""}`);
     document.getElementById("bt-pd-zap")?.addEventListener("click", () => {
       const zap = String(item.r.cand.telefone).replace(/\D/g, "");
@@ -618,16 +660,17 @@
       ${msg ? `<div class="card bt-msg">${msg}</div>` : ""}
       <div class="card">
         <div class="section-head" style="margin-bottom:8px;"><h2>Documentos de admissão · ${UGB}</h2><span class="chip chip-neutral">${gente.length} candidato(s)</span></div>
-        <div class="bt-kpis">${kpi("bt-k1", "Falta pedir", gente.filter((x) => !x.r.docs_pedido).length, "aprovados sem pedido")}${kpi("bt-k2", "Aguardando", "…", "pedido feito, nada chegou")}${kpi("bt-k3", "Para conferir", "…", "chegou arquivo novo")}${kpi("bt-k4", "Completos", gente.filter((x) => T.progressoDocs(x.r.docs).completo).length, "todos os obrigatórios")}</div>
-        <p class="footnote" style="margin:12px 0;">Cada link é de um candidato só: o que chega por ele cai sozinho na linha e na ficha dessa pessoa. Clique no nome para gerar o link, mandar no WhatsApp e abrir os documentos.</p>
+        <div class="bt-kpis">${kpi("bt-k1", "Falta pedir", gente.filter((x) => !x.r.docs_pedido).length, "aprovados sem pedido")}${kpi("bt-k2", "Aguardando", "…", "pedido feito, nada chegou")}${kpi("bt-k3", "Para conferir", "…", "entregues, falta o RH olhar")}${kpi("bt-k4", "Completos", gente.filter((x) => T.progressoDocs(x.r.docs).completo).length, "todos os obrigatórios")}</div>
+        <p class="footnote" style="margin:12px 0;">Cada link é de um candidato só: o que chega por ele cai sozinho na linha e na ficha dessa pessoa. Clique em <b>Gerar QR code</b> para ele enviar na hora, ou no nome para mandar o link no WhatsApp e abrir os documentos.</p>
         <div class="bt-docs-acoes"><a class="btn" href="documentos.html#previa" target="_blank" rel="noopener">👁 Testar a página do candidato (não grava)</a><button type="button" class="btn" id="bt-ed-form">🖨 Imprimir FORM 26 em branco</button><button type="button" class="btn" id="bt-ed-atualizar">↻ Atualizar</button></div>
       </div>
-      <div class="card">${gente.length ? `<div class="table-wrap"><table class="data bt-tab"><thead><tr><th>Candidato</th><th>Pedido</th><th>Recebidos pelo link</th><th>Checklist (FORM 26)</th></tr></thead><tbody>
+      <div class="card">${gente.length ? `<div class="table-wrap"><table class="data bt-tab"><thead><tr><th>Candidato</th><th>Pedido</th><th>Recebidos pelo link</th><th>Checklist (FORM 26)</th><th>QR code</th></tr></thead><tbody>
         ${gente.map((x) => { const r = x.r, pr = T.progressoDocs(r.docs), pz = prazoDocs(r.docs), l = r.docs_link; return `<tr class="bt-linha" data-id="${x.id}" tabindex="0">
           <td><div class="bt-nome"><b>${esc(r.cand.nome)}</b><small>${esc(T.rotFuncao(funcaoDe(r)))} · ${esc(T.ETAPAS[etapaVista(x)].rot)}</small></div></td>
           <td>${r.docs_pedido ? `✓ ${dataBR(r.docs_pedido.em)}` : "⚠ Falta pedir"}<small>${!l ? "link ainda não gerado" : linkDe(x) ? `link vale até ${dataBR(l.expira)}` : "link vencido"}</small>${linkDe(x) ? `<a class="bt-pag" href="${esc(linkDe(x))}" target="_blank" rel="noopener">abrir a página dele ↗</a>` : ""}</td>
           <td data-rec="${x.id}">${l ? "Verificando…" : "—"}</td>
-          <td>${pr.ok}/${pr.total} obrigatórios<div class="bt-ader"><i style="width:${(pr.ok / pr.total) * 100}%; background:${pr.completo ? "#2E9E5B" : "#B86A00"}"></i></div>${pz ? `<small>prazo ${pz.limite.toLocaleDateString("pt-BR")}${pz.vencido && !pr.completo ? " · VENCIDO" : ""}</small>` : ""}</td></tr>`; }).join("")}</tbody></table></div>`
+          <td>${pr.ok}/${pr.total} obrigatórios<div class="bt-ader"><i style="width:${(pr.ok / pr.total) * 100}%; background:${pr.completo ? "#2E9E5B" : "#B86A00"}"></i></div>${pz ? `<small>prazo ${pz.limite.toLocaleDateString("pt-BR")}${pz.vencido && !pr.completo ? " · VENCIDO" : ""}</small>` : ""}</td>
+          <td><button type="button" class="btn btn-primary" data-qr="${x.id}">▦ Gerar QR code</button></td></tr>`; }).join("")}</tbody></table></div>`
         : `<p class="footnote" style="padding:12px 0;">Nenhum candidato aprovado no teste prático nesta obra ainda.</p>`}</div>
       ${antes.length ? `<div class="card"><div class="section-head" style="margin-bottom:8px;"><h2>Próximos</h2><span class="chip chip-neutral">${antes.length} em etapas anteriores</span></div>
         <p class="footnote" style="margin:0 0 10px;">Os documentos são pedidos depois da aprovação no teste prático. Quando isso acontecer, o candidato sobe para a lista acima.</p>
@@ -635,55 +678,90 @@
       <div id="bt-modal"></div>`;
     msg = "";
     const abre = (id) => { abrirFicha(id); document.querySelector(".bt-pedido")?.scrollIntoView(); };
+    content.querySelectorAll("[data-qr]").forEach((b) => b.addEventListener("click", () => mostrarQrDocs(itens.find((x) => x.id === b.dataset.qr))));
     document.getElementById("bt-ed-form").onclick = () => imprimirForm26(null);
     document.getElementById("bt-ed-atualizar").onclick = () => { recebidos.clear(); carregar(); };
     content.querySelectorAll(".bt-linha").forEach((tr) => {
-      tr.addEventListener("click", (e) => { if (!e.target.closest("a")) abre(tr.dataset.id); });
+      tr.addEventListener("click", (e) => { if (!e.target.closest("a, button")) abre(tr.dataset.id); });
       tr.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target === tr) abre(tr.dataset.id); });
     });
-    let conferir = 0, falhou = false;
-    const chegou = new Set(), nomeDoc = (k) => (k === "emergencia" ? "Contato de emergência" : (T.DOCS_CANDIDATO.find((d) => d.id === k)?.rot ?? k).replace(/ \(.*\)/, ""));
-    Promise.all(gente.filter((x) => x.r.docs_link).map(async (x) => {
-      const cel = content.querySelector(`[data-rec="${x.id}"]`);
-      try {
-        const lista = recebidos.get(x.id) ?? (await T.api(null, { acao: "docs_recebidos", id: x.id, token: acesso.token })).arquivos;
-        recebidos.set(x.id, lista);
-        const novos = novosDe(x, lista).length;
-        if (lista.length) chegou.add(x.id);
-        if (novos) conferir++;
-        cel.innerHTML = lista.length ? `<b>${lista.length} arquivo(s)</b><small>${esc([...new Set(lista.map((a) => nomeDoc(a.doc)))].join(", "))}</small><small>${novos ? `⚠ ${novos} item(ns) para conferir` : "✓ tudo no checklist"}</small>` : "Nada ainda";
-      } catch { falhou = true; cel.textContent = "Não consegui verificar"; }
-    })).then(() => {
-      const por = (id, n) => { const el = document.getElementById(id); if (el) el.textContent = falhou ? "—" : n; };
-      por("bt-k2", gente.filter((x) => x.r.docs_pedido && !chegou.has(x.id) && !T.progressoDocs(x.r.docs).completo).length); por("bt-k3", conferir);
+    const nomeDoc = (k) => (k === "emergencia" ? "Contato de emergência" : (T.DOCS_CANDIDATO.find((d) => d.id === k)?.rot ?? k).replace(/ \(.*\)/, ""));
+    gente.filter((x) => x.r.docs_link).forEach((x) => {
+      const lista = recebidos.get(x.id), n = paraConferir(x).length;
+      content.querySelector(`[data-rec="${x.id}"]`).innerHTML = !lista ? "Não consegui verificar" : lista.length ? `<b>${lista.length} arquivo(s)</b><small>${esc([...new Set(lista.map((a) => nomeDoc(a.doc)))].join(", "))}</small><small>${n ? `✅ no checklist · ${n} para conferir` : "✅ no checklist"}</small>` : "Nada ainda";
     });
+    document.getElementById("bt-k2").textContent = gente.filter((x) => x.r.docs_pedido && !recebidos.get(x.id)?.length && !T.progressoDocs(x.r.docs).completo).length;
+    document.getElementById("bt-k3").textContent = gente.filter((x) => paraConferir(x).length).length;
     if (aberto) abrirFicha(aberto);
   }
-  // tipos que chegaram pelo link e ainda estão pendentes no checklist
-  function novosDe(item, lista) {
-    const d = docsDe(item);
-    return [...new Set(lista.map((x) => x.doc))].filter((k) => (k === "emergencia" ? !T.emergenciaOk(d.dados) : T.DOCS_CANDIDATO.some((x) => x.id === k) && ["pendente", undefined].includes(d.itens?.[k])));
+  // ---------- checklist automático (pedido de 08/12) ----------
+  // O que chega pelo link vira "Entregue" sozinho. A ficha é cifrada e o servidor
+  // não consegue alterá-la, então quem marca é a tela do RH: ao abrir e a cada 2
+  // minutos. docs.auto guarda o último arquivo já contado de cada documento; se o
+  // RH voltar o item para "Pendente" (foto ruim), só um arquivo NOVO marca de novo.
+  const paraConferir = (x) => Object.keys(x.r.docs?.auto || {}).filter((k) => x.r.docs.itens?.[k] === "entregue");
+  const abrirDoc = async (id, nome) => T.decifrar(await T.api(null, { acao: "abrir_doc", id, nome, token: acesso.token }), acesso.priv);
+  async function buscarRecebidos() {
+    const com = itens.filter((x) => x.r?.docs_link);
+    if (!com.length) return false;
+    try {
+      const { todos } = await T.api(null, { acao: "docs_recebidos", todos: true, id: com[0].id, token: acesso.token });
+      com.forEach((x) => recebidos.set(x.id, todos[x.id] || []));
+      return true;
+    } catch (e) { console.warn("documentos recebidos:", e.message); return false; }
   }
+  // marca um candidato; devolve true se mudou. Com o checklist em edição, espera.
+  async function marcarItem(item) {
+    const ultimo = {};
+    (recebidos.get(item.id) || []).forEach((a) => { ultimo[a.doc] = a.nome; });
+    const novos = Object.keys(ultimo).filter((k) => item.r.docs?.auto?.[k] !== ultimo[k] && (k === "emergencia" || T.DOCS_CANDIDATO.some((d) => d.id === k)));
+    if (!novos.length || rascunho.has(item.id) || marcando.has(item.id)) return false;
+    marcando.add(item.id);
+    try {
+      const contato = novos.includes("emergencia") && !T.emergenciaOk(item.r.docs?.dados) ? await abrirDoc(item.id, ultimo.emergencia) : null;
+      const base = item.r, n = structuredClone(base);
+      n.docs = { ...n.docs, itens: { ...n.docs?.itens }, dados: { ...n.docs?.dados }, auto: { ...n.docs?.auto } };
+      novos.forEach((k) => { n.docs.auto[k] = ultimo[k]; if (k !== "emergencia" && n.docs.itens[k] !== "conferido") n.docs.itens[k] = "entregue"; });
+      if (contato) ["emerg_nome", "emerg_tel", "emerg_parentesco"].forEach((k) => { n.docs.dados[k] = String(contato[k] ?? "").slice(0, 80); });
+      n.status ??= { etapa: "triagem", historico: [] };
+      n.status.historico.push({ em: new Date().toISOString(), etapa: n.status.etapa, por: "automático", obs: `Recebido pelo link: ${novos.map((k) => (k === "emergencia" ? "contato de emergência" : T.DOCS_CANDIDATO.find((d) => d.id === k).rot)).join(", ")}` });
+      const registro = await T.cifrar(n, acesso.pub);
+      if (item.r !== base || rascunho.has(item.id)) return false; // o RH mexeu na ficha nesse meio-tempo: fica para a próxima
+      const { sha } = await T.api(null, { acao: "atualizar", id: item.id, sha: item.sha, token: acesso.token, registro });
+      item.r = n; item.sha = sha;
+      return true;
+    } finally { marcando.delete(item.id); }
+  }
+  async function marcarRecebidos(periodico = false) {
+    let mudou = false, velho = false;
+    for (const item of itens.filter((x) => x.r?.docs_link && x.id !== aberto)) {
+      try { mudou = (await marcarItem(item)) || mudou; }
+      catch (e) { if (e.status === 409) velho = true; else console.warn("checklist automático:", e.message); }
+    }
+    // não redesenha com ficha aberta nem com alguém digitando na busca
+    if (aberto || document.getElementById("bt-modal")?.children.length || /INPUT|SELECT/.test(document.activeElement?.tagName)) return;
+    if (velho && periodico) return carregar(); // outra pessoa já salvou: pega a versão nova
+    if (mudou) render();
+  }
+  setInterval(async () => { if (acesso && !document.hidden && itens.length && (await buscarRecebidos())) marcarRecebidos(true); }, 120_000);
 
-  // Arquivos que chegaram pelo link: abrir (decifra só na memória da aba) e
-  // passar para o checklist como "Entregue" (o RH confere e salva).
+  // Arquivos que chegaram pelo link: abrir (decifra só na memória da aba).
   async function mostrarRecebidos(item) {
     const alvo = () => (aberto === item.id ? document.getElementById("bt-recebidos") : null);
     try {
       if (!recebidos.has(item.id)) recebidos.set(item.id, (await T.api(null, { acao: "docs_recebidos", id: item.id, token: acesso.token })).arquivos);
     } catch (e) { const a = alvo(); if (a) a.innerHTML = `<p class="footnote">Não consegui verificar agora (${esc(e.message)}).</p>`; return; }
+    if (aberto === item.id && (await marcarItem(item).catch((e) => console.warn("checklist automático:", e.message)))) return aberto === item.id ? abrirFicha(item.id) : undefined;
     const lista = recebidos.get(item.id), caixa = alvo();
     if (!caixa) return;
     if (!lista?.length) { caixa.innerHTML = `<p class="footnote">O candidato ainda não enviou nada.</p>`; return; }
     const rot = (k) => (k === "emergencia" ? "Contato de emergência" : T.DOCS_CANDIDATO.find((d) => d.id === k)?.rot ?? k);
-    const emerg = lista.filter((x) => x.doc === "emergencia").at(-1), novos = novosDe(item, lista);
     caixa.innerHTML = `<ul class="bt-recebidos">${lista.map((x) => `<li><span><b>${esc(rot(x.doc))}</b><small>${dataHoraBR(x.em)}</small></span><button type="button" class="btn" data-arq="${esc(x.nome)}">Abrir</button></li>`).join("")}</ul>
-      ${novos.length ? `<button type="button" class="btn btn-primary" id="bt-rec-marcar">Passar ${novos.length} item(ns) para o checklist</button>` : ""}`;
-    const abrir = async (nome) => T.decifrar(await T.api(null, { acao: "abrir_doc", id: item.id, nome, token: acesso.token }), acesso.priv);
+      <p class="footnote" style="margin:0;">✅ Já marcados como Entregue no checklist. Depois de olhar, mude para Conferido; se a foto estiver ruim, volte para Pendente e peça outra.</p>`;
     caixa.querySelectorAll("[data-arq]").forEach((b) => b.addEventListener("click", async () => {
       b.disabled = true; b.textContent = "Abrindo…";
       try {
-        const arq = await abrir(b.dataset.arq), li = b.closest("li");
+        const arq = await abrirDoc(item.id, b.dataset.arq), li = b.closest("li");
         if (arq.emerg_nome) { b.outerHTML = `<span>${esc(`${arq.emerg_nome} · ${arq.emerg_tel} · ${arq.emerg_parentesco}`)}</span>`; return; }
         // o arquivo vem de fora: só PDF ou JPEG, nunca HTML
         const pdf = arq.tipo === "application/pdf", url = URL.createObjectURL(new Blob([T.d64(arq.b64)], { type: pdf ? "application/pdf" : "image/jpeg" }));
@@ -692,17 +770,6 @@
           <div class="bt-cv-links"><a class="btn" href="${url}" target="_blank" rel="noopener">Abrir em outra aba</a><a class="btn" href="${url}" download="${esc(`${rot(li.dataset.doc || b.dataset.arq.split(".")[0])} - ${item.r.cand.nome}`.replace(/[\\/:*?"<>|]/g, " "))}.${pdf ? "pdf" : "jpg"}">Baixar</a></div></div>`);
       } catch (e) { b.disabled = false; b.textContent = `Erro: ${e.message}`; }
     }));
-    document.getElementById("bt-rec-marcar")?.addEventListener("click", async (ev) => {
-      ev.target.disabled = true;
-      let contato = null;
-      if (novos.includes("emergencia")) { try { contato = await abrir(emerg.nome); } catch (e) { ev.target.disabled = false; ev.target.textContent = `Erro: ${e.message}`; return; } }
-      const n = structuredClone(docsDe(item)); n.itens ??= {}; n.dados ??= {};
-      novos.filter((k) => k !== "emergencia").forEach((k) => { n.itens[k] = "entregue"; });
-      if (contato) ["emerg_nome", "emerg_tel", "emerg_parentesco"].forEach((k) => { n.dados[k] = String(contato[k] ?? "").slice(0, 80); });
-      rascunho.set(item.id, n);
-      abrirFicha(item.id);
-      document.getElementById("bt-docs-salvar")?.scrollIntoView({ block: "center" });
-    });
   }
 
   // histórico de entrevistas e testes (para consultar em futuras seleções)
@@ -782,7 +849,7 @@
         <section><button type="button" class="bt-excluir" id="bt-excluir">Excluir candidato e currículo (LGPD)</button></section>
       </aside>`;
     if (rolagem) modal.querySelector(".bt-ficha").scrollTop = rolagem;
-    const fechar = () => { aberto = null; recebidos.delete(id); modal.innerHTML = ""; document.removeEventListener("keydown", tecla); };
+    const fechar = () => { aberto = null; modal.innerHTML = ""; document.removeEventListener("keydown", tecla); };
     const tecla = (e) => { if (e.key === "Escape") fechar(); };
     document.addEventListener("keydown", tecla);
     document.getElementById("bt-fechar").onclick = fechar;
@@ -831,7 +898,7 @@
     const linha = (doc) => {
       const v = d.itens?.[doc.id] ?? "pendente";
       return `<div class="bt-doc bt-doc-${v}">
-        <div class="bt-doc-txt"><b>${esc(doc.rot)}${doc.obrig ? ` <span class="bt-obrig" title="Obrigatório">*</span>` : ""}</b>${doc.cond || doc.obs ? `<small>${esc([doc.cond, doc.obs].filter(Boolean).join(" "))}</small>` : ""}</div>
+        <div class="bt-doc-txt"><b>${esc(doc.rot)}${doc.obrig ? ` <span class="bt-obrig" title="Obrigatório">*</span>` : ""}${d.auto?.[doc.id] && ["entregue", "conferido"].includes(v) ? ` <span class="bt-auto">✅ enviado pelo candidato</span>` : ""}</b>${doc.cond || doc.obs ? `<small>${esc([doc.cond, doc.obs].filter(Boolean).join(" "))}</small>` : ""}</div>
         <div class="bt-doc-seg" role="group" aria-label="${esc(doc.rot)}">${Object.entries(T.DOC_STATUS).map(([k, s]) => `<button type="button" data-doc="${doc.id}" data-v="${k}" aria-pressed="${v === k}" style="--cor:${s.cor}">${k === "na" ? "N/A" : s.rot}</button>`).join("")}</div>
       </div>`;
     };
