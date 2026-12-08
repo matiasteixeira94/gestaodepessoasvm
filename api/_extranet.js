@@ -3,6 +3,8 @@
 // "gestao_industrial"; 2) valida login/senha do colaborador com esse token.
 // O client_secret fica SÓ na variável de ambiente EXTRANET_CLIENT_SECRET do
 // Vercel — o repositório é público, nunca colocar o segredo no código.
+// Sem essa variável, quem confere o login é o sistema Gestão Industrial
+// (/api/login dele), que já tem o segredo.
 const BASE = "https://extranetv3.vianaemoura.com.br/api/v1";
 const TIMEOUT_MS = 10000;
 
@@ -50,6 +52,7 @@ function extrairNome(json, login) {
 // Devolve { nome } se login/senha forem válidos no Extranet, null se forem
 // inválidos; lança ExtranetIndisponivel se não deu pra consultar.
 export async function validarNoExtranet(login, senha) {
+  if (!process.env.EXTRANET_CLIENT_SECRET) return validarNoGestaoIndustrial(login, senha);
   for (let tentativa = 0; tentativa < 2; tentativa++) {
     const token = await obterToken();
     let resp;
@@ -78,4 +81,26 @@ export async function validarNoExtranet(login, senha) {
     throw new ExtranetIndisponivel(`validar: HTTP ${resp.status}`);
   }
   throw new ExtranetIndisponivel("validar: token recusado");
+}
+
+const LOGIN_GESTAO_INDUSTRIAL = "https://gestaoindustrialvm.vercel.app/api/login";
+
+async function validarNoGestaoIndustrial(usuario, senha) {
+  let resp;
+  try {
+    resp = await fetch(LOGIN_GESTAO_INDUSTRIAL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ usuario, senha }),
+      redirect: "error", // a senha só vai para esse endereço
+      signal: AbortSignal.timeout(2 * TIMEOUT_MS + 5000),
+    });
+  } catch (e) {
+    throw new ExtranetIndisponivel(`gestão industrial: ${e.message}`);
+  }
+  if (resp.status === 401) return null;
+  const json = await resp.json().catch(() => ({}));
+  if (!resp.ok || !json.ok) throw new ExtranetIndisponivel(`gestão industrial: HTTP ${resp.status}`);
+  // conta restrita a uma tela de lá (semNav) não entra aqui
+  return json.semNav ? null : { nome: String(json.nome || usuario) };
 }

@@ -12,7 +12,7 @@ Banco de Talentos: currículos pelo QR code, triagem por função de obra e proc
 | Variável | Para quê |
 |---|---|
 | `GITHUB_TOKEN` | ler e gravar os currículos cifrados (Contents: read and write no repositório de dados) |
-| `EXTRANET_CLIENT_SECRET` | login com usuário do Extranet |
+| `EXTRANET_CLIENT_SECRET` | opcional: login direto no Extranet. Sem ela, o login é conferido pelo sistema Gestão Industrial |
 | `USUARIOS_JSON` | contas locais (formato em `api/_usuarios.js`) |
 | `TALENTOS_REPO`, `TALENTOS_BRANCH` | opcionais: onde os dados ficam (padrão em `api/_github.js`) |
 
