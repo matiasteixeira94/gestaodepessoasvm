@@ -30,6 +30,7 @@
   let acesso = null, itens = [], aberto = null, msg = "";
   const rascunho = new Map(); // id -> docs em edição (checklist FORM 26), até clicar em Salvar
   const E = window.ENTREVISTA, RASC = "gp_talentos_entrevista_"; // roteiro de entrevista
+  const entAberta = new Set(); // fichas em que o RH clicou em "Fazer entrevista"
   const rascunhoEnt = new Map(); // id -> entrevista em digitação
   let tRasc;
   const marcando = new Set(); // ids com o checklist automático gravando
@@ -503,14 +504,19 @@
       ${c.sinal !== "bom" ? `<small><b>Pergunte:</b> ${esc(c.aprofundar)}</small>` : ""}
       <div class="bt-notas" role="group" aria-label="Nota de ${esc(c.rot)}">${Object.entries(E.NOTAS).map(([n, rot]) => `<button type="button" data-comp="${c.id}" data-nota="${n}" aria-pressed="${String(ent.notas?.[c.id] ?? "") === n}">${n} · ${rot}</button>`).join("")}</div>
     </div>`).join("");
-  function entrevistaHtml(item) {
-    const naEtapa = T.etapaAtual(item.r) === "entrevista";
-    if (!naEtapa && !item.r.entrevista && !rascunhoEnt.has(item.id)) return "";
+  const entrevistando = (item) => T.etapaAtual(item.r) === "entrevista" || rascunhoEnt.has(item.id) || entAberta.has(item.id);
+  function entrevistaHtml(item, topo) {
+    if (topo !== entrevistando(item) || (!topo && !item.r.entrevista)) return "";
     const ent = entDe(item);
-    return `<section class="bt-ent"><details class="bt-cpf-det"${naEtapa || rascunhoEnt.has(item.id) ? " open" : ""}>
+    return `<section class="bt-ent"><details class="bt-cpf-det"${topo ? " open" : ""}>
       <summary><h4>🗣 Roteiro de entrevista · FORM 124</h4><span class="bt-docs-resumo" id="bt-ent-cont">${esc(contEnt(ent))}</span></summary>
       <form id="bt-ent-form" autocomplete="off">
-        <label class="bt-campo"><span>Data de nascimento</span><input type="date" class="select" name="nascimento" value="${esc(ent.nascimento ?? item.r.cand.nascimento ?? "")}" /></label>
+        <p class="footnote" style="margin:0 0 10px;">Mesmas perguntas e mesma ordem do FORM 124. Nenhum campo é obrigatório: preencha o que precisar e salve.</p>
+        <div class="bt-docs-dados">
+          <label class="bt-campo"><span>Data de nascimento (para consulta)</span><input type="date" class="select" name="nascimento" value="${esc(ent.nascimento ?? item.r.cand.nascimento ?? "")}" /></label>
+          <label class="bt-campo"><span>CPF (para consulta)</span><input class="select" name="cpf" inputmode="numeric" maxlength="14" placeholder="000.000.000-00" value="${esc(item.r.verificacao?.cpf ? T.formatarCpf(item.r.verificacao.cpf) : ent.cpf ?? T.formatarCpf(item.r.cand.cpf || ""))}"${item.r.verificacao?.cpf ? ` readonly title="Já informado na verificação de CPF"` : ""} /></label>
+          <label class="bt-campo"><span>Telefone</span><input type="tel" class="select" name="telefone" maxlength="20" value="${esc(ent.telefone ?? item.r.cand.telefone ?? "")}" /></label>
+        </div>
         ${E.ROTEIRO.map((g) => `<div class="bt-docs-grupo">${esc(g.grupo)}</div>${g.itens.map(([id, rot, dica]) => `<label class="bt-campo bt-perg"><span>${esc(rot)}${dica ? `<small>${esc(dica)}</small>` : ""}</span><textarea class="select" name="p_${id}" rows="2" maxlength="1500">${esc(ent.respostas?.[id] ?? "")}</textarea></label>`).join("")}`).join("")}
         <label class="bt-campo bt-perg"><span>Outras observações sobre o candidato</span><textarea class="select" name="obs" rows="3" maxlength="3000">${esc(ent.obs ?? "")}</textarea></label>
         <div class="bt-docs-grupo">Análise de competências (AC) <small>· cultura Viana &amp; Moura</small></div>
@@ -526,7 +532,7 @@
     if (!form) return;
     const comps = document.getElementById("bt-comps");
     const mudou = (notas = entDe(item).notas) => {
-      const ent = { ...entDe(item), nascimento: form.nascimento.value, obs: form.obs.value, resultado: form.resultado.value, notas: { ...notas },
+      const ent = { ...entDe(item), nascimento: form.nascimento.value, cpf: form.cpf.value.trim(), telefone: form.telefone.value.trim(), obs: form.obs.value, resultado: form.resultado.value, notas: { ...notas },
         respostas: Object.fromEntries(E.PERGUNTAS.map((p) => [p.id, form[`p_${p.id}`].value]).filter(([, v]) => v.trim())) };
       guardarRascunho(item, ent);
       comps.innerHTML = competenciasHtml(ent);
@@ -546,12 +552,14 @@
     form.addEventListener("submit", (ev) => {
       ev.preventDefault();
       const ent = mudou();
-      salvar(item, (n) => porEntrevista(n, ent), `Entrevista registrada: ${contEnt(ent)}`, () => limparRascunho(item));
+      salvar(item, (n) => porEntrevista(n, ent), `Entrevista registrada: ${contEnt(ent)}`, () => { limparRascunho(item); entAberta.delete(item.id); msg = `Entrevista de ${esc(item.r.cand.nome)} salva.`; });
     });
   }
   function porEntrevista(n, ent) {
     n.entrevista = { ...ent, parecer: E.resumo(ent).texto, atualizado_em: new Date().toISOString(), por: session.nome };
     if (ent.nascimento) n.cand.nascimento = ent.nascimento;
+    if (T.cpfValido(ent.cpf) && !n.verificacao?.cpf) n.cand.cpf = T.formatarCpf(ent.cpf);
+    if (String(ent.telefone ?? "").replace(/\D/g, "").length >= 10) n.cand.telefone = ent.telefone;
   }
 
   // ---------- pedido de documentos depois do teste prático (pedido de 08/12) ----------
@@ -797,6 +805,7 @@
           <button type="button" class="bt-fechar" id="bt-fechar" aria-label="Fechar">✕</button>
         </div>
         ${ac.bloqueio || rs.outros > 0 ? `<div class="bt-alerta">${ac.bloqueio ? `⛔ ${esc(ac.bloqueio)}` : ""}${rs.outros > 0 ? `<div>⚠ Esta pessoa tem ${rs.outros} outro(s) envio(s) no banco (mesmo CPF, telefone ou e-mail).</div>` : ""}</div>` : ""}
+        ${entrevistaHtml(item, true) || (["triagem", "liberado", "verificacao", "teste"].includes(etapaVista(item)) ? `<button type="button" class="btn btn-primary" id="bt-ent-fazer">🗣 ${r.entrevista ? "Editar a entrevista" : "Fazer entrevista (FORM 124)"}</button>` : "")}
         <section><h4>Contato</h4>
           <div class="bt-grade">
             <span>WhatsApp</span><b>${esc(c.telefone)} ${zap.length >= 10 ? `<a href="https://wa.me/55${zap.replace(/^55/, "")}" target="_blank" rel="noopener">abrir conversa</a>` : ""}</b>
@@ -834,7 +843,7 @@
         </section>
         ${deslocamentoHtml(item)}
         ${etapaVista(item) === "eliminado" || (!r.verificacao && !["verificacao"].includes(T.etapaAtual(r))) ? "" : verificacaoHtml(item)}
-        ${entrevistaHtml(item)}
+        ${entrevistaHtml(item, false)}
         ${pedidoDocsHtml(item)}
         ${etapaVista(item) === "eliminado" ? "" : docsHtml(item)}
         <section class="bt-acoes"><h4>Processo seletivo</h4>
@@ -849,7 +858,7 @@
         <section><button type="button" class="bt-excluir" id="bt-excluir">Excluir candidato e currículo (LGPD)</button></section>
       </aside>`;
     if (rolagem) modal.querySelector(".bt-ficha").scrollTop = rolagem;
-    const fechar = () => { aberto = null; modal.innerHTML = ""; document.removeEventListener("keydown", tecla); };
+    const fechar = () => { aberto = null; entAberta.delete(id); modal.innerHTML = ""; document.removeEventListener("keydown", tecla); };
     const tecla = (e) => { if (e.key === "Escape") fechar(); };
     document.addEventListener("keydown", tecla);
     document.getElementById("bt-fechar").onclick = fechar;
@@ -861,6 +870,7 @@
     modal.querySelectorAll("[data-acao]").forEach((b) => b.addEventListener("click", () => acao(item, b.dataset.acao)));
     modal.querySelectorAll("[data-setor]").forEach((b) => b.addEventListener("click", () => { const s = b.dataset.setor === r.setor ? "" : b.dataset.setor; salvar(item, (n) => { n.setor = s; }, s ? `Setor: ${s}` : "Setor removido"); }));
     document.getElementById("bt-ugb").onchange = (e) => { const de = ugbDe(item), para = e.target.value; salvar(item, (n) => { n.ugb = para; }, `Obra: ${de} → ${para}`, () => { aberto = null; msg = `${esc(c.nome)} foi para a obra ${esc(para)}.`; }); };
+    document.getElementById("bt-ent-fazer")?.addEventListener("click", () => { entAberta.add(id); abrirFicha(id); });
     ligarEntrevista(item);
     ligarPedidoDocs(item);
     ligarDocs(item);
@@ -1043,7 +1053,7 @@
       if (k === "libera_cpf" || k === "reprova_cpf") { n.verificacao = { ...(n.verificacao || {}), decisao: k === "libera_cpf" ? "liberado" : "reprovado", decisao_por: session.nome, decisao_em: agora, decisao_obs: obs }; n.verificacao.parecer = T.situacaoCpf(n.verificacao).parecer; }
       if (k === "reativar") delete n.desistencia;
       if (k === "documentacao") n.docs = { dados: {}, ...n.docs, itens: { teste_pratico: "conferido", ...(item.tem_cv ? { curriculo: "entregue" } : {}), cnh: "na", ...n.docs?.itens } };
-    }, "", () => { if (ent) limparRascunho(item); });
+    }, "", () => { if (ent) limparRascunho(item); entAberta.delete(item.id); });
   }
 
   async function salvar(item, mudar, obsHist, aoSalvar) {
