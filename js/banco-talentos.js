@@ -37,6 +37,23 @@
   const marcando = new Set(); // ids com o checklist automático gravando
   const recebidos = new Map(); // id -> arquivos que o candidato mandou pelo link
   const rascunhoAberto = new Set(); // fichas com o checklist aberto (pra não fechar ao marcar um item)
+  // ícones de linha (24x24), no lugar de emojis
+  const TRACOS = {
+    atualizar: '<path d="M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6"/>',
+    lista: '<path d="M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/>',
+    estrela: '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.200 9.500l6.100-.9Z"/>',
+    qr: '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM18 14h2M14 18v2"/>',
+    mais: '<path d="M12 5v14M5 12h14"/>',
+    arquivo: '<path d="M14 3H6v18h12V7ZM14 3v4h4M9 13h6M9 17h6"/>',
+    imprimir: '<path d="M7 8V3h10v5M7 17H4V8h16v9h-3M7 14h10v7H7z"/>',
+    olho: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+    baixar: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>',
+    link: '<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/>',
+    conversa: '<path d="M4 5h16v11H10l-5 4v-4H4Z"/>',
+    agenda: '<path d="M4 6h16v14H4zM4 10h16M8 3v5M16 3v5"/>',
+    cadeado: '<path d="M5 11h14v9H5zM8 11V8a4 4 0 0 1 8 0v3"/>',
+  };
+  const ic = (n) => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TRACOS[n]}</svg>`;
   const st = { busca: "", funcao: "", setor: "", vinculo: "", etapa: "", ordem: "recentes", fase: "", de: "", ate: "" };
   const dinheiro = (v) => (v === "" || v == null || isNaN(Number(v)) ? "—" : Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
   const hojeIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -54,7 +71,7 @@
     content.innerHTML = semChave
       ? `<div class="card"><p class="footnote">O Banco de Talentos ainda não foi configurado (falta a chave de criptografia).</p></div>`
       : `<form class="card bt-senha" id="bt-senha" autocomplete="off">
-          <div class="bt-senha-icone">🔒</div>
+          <div class="bt-senha-icone">${ic("cadeado")}</div>
           <div class="card-title">Banco de Talentos · acesso restrito</div>
           <p class="footnote">Os currículos têm dados pessoais e ficam criptografados. Digite a senha do Banco de Talentos.</p>
           <input type="password" class="select" id="bt-senha-campo" placeholder="Senha" aria-label="Senha" />
@@ -252,6 +269,17 @@
 
     content.innerHTML = `
       ${msg ? `<div class="card bt-msg">${msg}</div>` : ""}
+      <div class="bt-cabeca">
+        <div><h2>Processo seletivo</h2>
+          <p>${legiveis.length} inscrito${legiveis.length === 1 ? "" : "s"}${st.de || st.ate ? " no período" : ""} · ${cont.entrevista + cont.verificacao + cont.teste} em seleção · ${cont.documentacao} em documentação</p></div>
+        <div class="bt-cabeca-acoes">
+          <button type="button" class="btn" id="bt-recarregar">${ic("atualizar")}Atualizar</button>
+          <button type="button" class="btn" id="bt-checklist">${ic("lista")}Checklist de documentação</button>
+          <button type="button" class="btn" id="bt-banco">${ic("estrela")}Banco de talentos (${cont.banco})</button>
+          <button type="button" class="btn" id="bt-qr">${ic("qr")}QR code para candidatos</button>
+          <a class="btn btn-primary" href="talentos.html?rh=1&ugb=${UGB}" target="_blank" rel="noopener">${ic("mais")}Cadastrar currículo</a>
+        </div>
+      </div>
       <div class="card bt-periodo">
         <b>Data de envio</b>
         <label>de <input type="date" class="select" id="bt-de" value="${esc(st.de)}" /></label>
@@ -259,32 +287,10 @@
         <span class="bt-periodo-atalhos">${atalhos.map(([k, r]) => `<button type="button" class="bt-atalho" data-periodo="${k}">${r}</button>`).join("")}</span>
         <span class="footnote" style="margin-left:auto;">${legiveis.length} de ${todosLegiveis.length} currículo(s) no período</span>
       </div>
-      <div class="bt-topo">
-        <div class="vg-card vg-hero bt-hero">
-          <div class="vg-eyebrow"><span class="vg-pulso"></span>Banco de Talentos · ${UGB}</div>
-          <div class="bt-hero-num"><b>${legiveis.length}</b><span>inscrito${legiveis.length === 1 ? "" : "s"}${st.de || st.ate ? " no período" : ""}</span></div>
-          <div class="vg-meta">
-            <div>Entrevistados<strong>${legiveis.filter(passouEntrevista).length}</strong>${cont.verificacao + cont.entrevista + cont.teste} em processo agora</div>
-            <div>Contratados<strong>${cont.contratado}</strong>${cont.documentacao ? `${cont.documentacao} em documentação` : "no período"}</div>
-            <div>Desistentes<strong>${cont.desistiu}</strong>${legiveis.length ? `${((cont.desistiu / legiveis.length) * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}% dos inscritos` : "—"}</div>
-          </div>
-          <div class="bt-hero-acoes">
-            <button type="button" class="bt-btn-claro" id="bt-qr">▦ QR code para candidatos</button>
-            <a class="bt-btn-claro" href="talentos.html?rh=1&ugb=${UGB}" target="_blank" rel="noopener">＋ Cadastrar currículo</a>
-            <button type="button" class="bt-btn-claro bt-btn-destaque" id="bt-checklist">📋 Checklist de documentação</button>
-            <button type="button" class="bt-btn-claro" id="bt-banco">★ Banco de talentos (${cont.banco})</button>
-            <button type="button" class="bt-btn-claro" id="bt-recarregar">↻ Atualizar</button>
-          </div>
-        </div>
-        <div class="vg-card bt-funcoes">
-          <div class="vg-eyebrow" style="color:var(--accent);">Candidatos por função (ativos)</div>
-          ${porFuncao.length ? porFuncao.map(({ f, q: n }) => `<button type="button" class="bt-funcao${st.funcao === f.k ? " on" : ""}" data-funcao="${f.k}"><span>${esc(f.rot)}</span><i style="width:${(n / porFuncao[0].q) * 100}%"></i><b>${n}</b></button>`).join("") : `<p class="footnote">Nenhum candidato ativo no período. Divulgue o QR code.</p>`}
-        </div>
-      </div>
-      <div class="bt-funil">${funil.map((k) => `
-        <button type="button" class="bt-etapa${st.etapa === k ? " on" : ""}" data-etapa="${k}" style="--cor:${T.ETAPAS[k].cor}">
-          <span>${T.ETAPAS[k].rot}</span><b>${cont[k]}</b><small>${legiveis.length ? `${Math.round((cont[k] / legiveis.length) * 100)}%` : ""}</small></button>`).join("")}</div>
-      ${painelHtml(legiveis)}
+      <div class="bt-funil">${COLUNAS.map((k) => `
+        <button type="button" class="bt-etapa${st.etapa === k ? " on" : ""}" data-etapa="${k}" aria-pressed="${st.etapa === k}" style="--cor:${T.ETAPAS[k].cor}">
+          <span>${T.ETAPAS[k].rot}</span><b>${cont[k]}</b><small>${legiveis.length ? `${Math.round((cont[k] / legiveis.length) * 100)}% dos inscritos` : ""}</small></button>`).join("")}</div>
+      <div class="bt-fora"><span>Fora do fluxo</span>${funil.filter((k) => !COLUNAS.includes(k)).map((k) => `<button type="button" class="bt-etapa-p${st.etapa === k ? " on" : ""}" data-etapa="${k}" aria-pressed="${st.etapa === k}" style="--cor:${T.ETAPAS[k].cor}">${T.ETAPAS[k].rot}<b>${cont[k]}</b></button>`).join("")}</div>
       ${andamentoHtml(legiveis)}
       <div class="card" id="bt-lista">
         <div class="bt-barra">
@@ -300,8 +306,8 @@
         ${lista.length ? `<div class="table-wrap"><table class="data bt-tab"><thead><tr><th>Candidato</th><th>Função (triagem)</th><th>Contato</th><th>Enviado</th><th>Status</th></tr></thead><tbody>
           ${lista.map((x) => { const r = x.r, rs = restricao(x), a = aderencia(r), id_ = idade(r.cand.nascimento), dl = r.deslocamento; return `
           <tr class="bt-linha" data-id="${x.id}" tabindex="0">
-            <td><span class="bt-avatar">${esc(r.cand.nome.split(" ").filter((p) => p.length > 2).slice(0, 2).map((p) => p[0]).join(""))}</span><div class="bt-nome"><b>${esc(r.cand.nome)}</b>${rs.outros > 0 ? ` <span class="bt-dup" title="Mesma pessoa em outro envio">⚠ ${rs.outros + 1} envios</span>` : ""}${dl?.outra_cidade ? ` <span class="bt-inter" title="Intermunicipal">🚌 ${esc(dl.cidade || "outra cidade")}${dl.valor ? ` · ${dinheiro(dl.valor)}` : ""}</span>` : ""}<small>${[r.cand.cidade, id_ ? `${id_} anos` : "", r.cand.cnh ? `CNH ${r.cand.cnh}` : "", r.arquivo?.tipo === "application/pdf" ? "currículo em PDF" : r.arquivo ? "currículo em foto" : ""].filter(Boolean).map(esc).join(" · ")}</small></div></td>
-            <td>${chipVinculo(r)}${r.setor ? `<span class="bt-setor">${esc(r.setor)}</span> ` : ""}<b>${esc(T.rotFuncao(funcaoDe(r)))}</b>${r.funcao_definida ? ` <small class="bt-tag">definida pelo RH</small>` : ""}<div class="bt-ader"><i style="width:${a}%; background:${a >= 60 ? "#2E9E5B" : a >= 35 ? "#E8B33A" : "#D64545"}"></i></div><small>${r.triagem?.sem_texto ? "📷 foto: ler o texto na ficha" : `${a}% de aderência`}${r.cand.funcao_desejada && r.cand.funcao_desejada !== funcaoDe(r) ? ` · quer ${esc(T.rotFuncao(r.cand.funcao_desejada).toLowerCase())}` : ""}</small></td>
+            <td><span class="bt-avatar">${esc(r.cand.nome.split(" ").filter((p) => p.length > 2).slice(0, 2).map((p) => p[0]).join(""))}</span><div class="bt-nome"><b>${esc(r.cand.nome)}</b>${rs.outros > 0 ? ` <span class="bt-dup" title="Mesma pessoa em outro envio">⚠ ${rs.outros + 1} envios</span>` : ""}${dl?.outra_cidade ? ` <span class="bt-inter" title="Intermunicipal">${esc(dl.cidade || "outra cidade")}${dl.valor ? ` · ${dinheiro(dl.valor)}` : ""}</span>` : ""}<small>${[r.cand.cidade, id_ ? `${id_} anos` : "", r.cand.cnh ? `CNH ${r.cand.cnh}` : "", r.arquivo?.tipo === "application/pdf" ? "currículo em PDF" : r.arquivo ? "currículo em foto" : ""].filter(Boolean).map(esc).join(" · ")}</small></div></td>
+            <td>${chipVinculo(r)}${r.setor ? `<span class="bt-setor">${esc(r.setor)}</span> ` : ""}<b>${esc(T.rotFuncao(funcaoDe(r)))}</b>${r.funcao_definida ? ` <small class="bt-tag">definida pelo RH</small>` : ""}<div class="bt-ader"><i style="width:${a}%; background:${a >= 60 ? "#2E9E5B" : a >= 35 ? "#E8B33A" : "#D64545"}"></i></div><small>${r.triagem?.sem_texto ? "foto: ler o texto na ficha" : `${a}% de aderência`}${r.cand.funcao_desejada && r.cand.funcao_desejada !== funcaoDe(r) ? ` · quer ${esc(T.rotFuncao(r.cand.funcao_desejada).toLowerCase())}` : ""}</small></td>
             <td>${esc(r.cand.telefone)}<small>${esc(r.origem)}</small></td>
             <td>${dataBR(x.criado_em)}</td>
             <td>${chipEtapa(etapaVista(x), subEtapa(x))}</td>
@@ -309,6 +315,10 @@
           : `<p class="footnote" style="padding:12px 0;">${legiveis.length ? "Nenhum candidato neste filtro." : todosLegiveis.length ? "Nenhum currículo enviado neste período." : "Ainda não chegou nenhum currículo. Use o botão QR code para divulgar o link."}</p>`}
         ${itens.some((x) => x.ilegivel) ? `<p class="footnote">${itens.filter((x) => x.ilegivel).length} registro(s) não puderam ser abertos com esta chave.</p>` : ""}
       </div>
+      ${painelHtml(legiveis)}
+      <div class="card"><div class="section-head" style="margin-bottom:10px;"><h2>Candidatos ativos por função</h2></div><div class="bt-funcoes">
+          ${porFuncao.length ? porFuncao.map(({ f, q: n }) => `<button type="button" class="bt-funcao${st.funcao === f.k ? " on" : ""}" data-funcao="${f.k}"><span>${esc(f.rot)}</span><i style="width:${(n / porFuncao[0].q) * 100}%"></i><b>${n}</b></button>`).join("") : `<p class="footnote">Nenhum candidato ativo no período. Divulgue o QR code.</p>`}
+      </div></div>
       <p class="footnote">Regras: depois da entrevista e antes do teste prático, o CPF passa pela verificação (registro encontrado vai para análise humana, nunca reprova sozinho). Reprovado na verificação de CPF ou na entrevista fica bloqueado por ${T.MESES_BLOQUEIO} meses; reprovado no teste prático não participa mais. Valem para a mesma pessoa em qualquer envio e em qualquer obra (CPF, telefone ou e-mail iguais). Currículos guardados criptografados.</p>
       <div id="bt-modal"></div>`;
     msg = "";
@@ -423,12 +433,12 @@
       return { aviso: "Registro encontrado ou consulta inconclusiva: a decisão é da análise humana (RH/gestor). Leia o parecer antes de decidir.", extra: campoData("Data do teste prático (se liberado)"),
         botoes: [["libera_cpf", "Análise humana: liberado, marcar teste prático", "bom"], ["reprova_cpf", `Análise humana: reprovado (bloqueia ${T.MESES_BLOQUEIO} meses)`, "ruim"]] };
     }
-    if (e === "entrevista") return { extra: `<details class="bt-conv-det"${passoDig.has(item.id) && passoDig.get(item.id).data !== undefined ? " open" : ""}><summary>📅 ${item.r.status.entrevista_em ? `Entrevista em ${dataHoraBR(item.r.status.entrevista_em)} · ver ou reenviar convite` : "Marcar data e mandar convite no WhatsApp"}</summary>${conviteHtml(item)}</details>`, botoes: botoesEntrevista(item) };
-    if (e === "teste") return { botoes: [["aprova_teste", "✓ Aprovado no teste prático: ir para a documentação", "bom"], ["banco", "★ Aprovado, sem vaga agora: guardar no Banco de Talentos", "neutro"], ["reprova_teste", "✕ Reprovado no teste prático (sai da seleção)", "ruim"]] };
+    if (e === "entrevista") return { extra: `<details class="bt-conv-det"${passoDig.has(item.id) && passoDig.get(item.id).data !== undefined ? " open" : ""}><summary>${ic("agenda")}${item.r.status.entrevista_em ? `Entrevista em ${dataHoraBR(item.r.status.entrevista_em)} · ver ou reenviar convite` : "Marcar data e mandar convite no WhatsApp"}</summary>${conviteHtml(item)}</details>`, botoes: botoesEntrevista(item) };
+    if (e === "teste") return { botoes: [["aprova_teste", "✓ Aprovado no teste prático: ir para a documentação", "bom"], ["banco", "Aprovado, sem vaga agora: guardar no Banco de Talentos", "neutro"], ["reprova_teste", "✕ Reprovado no teste prático (sai da seleção)", "ruim"]] };
     if (e === "banco") return { aviso: "Aprovado na seleção e guardado para futuras vagas.", botoes: [["documentacao", "Chamar para a vaga: iniciar documentação (FORM 26)", "primario"]] };
     if (e === "documentacao") {
       const pr = T.progressoDocs(rascunho.get(item.id) ?? item.r.docs);
-      return { botoes: [pr.completo ? ["contratado", "✓ Documentação completa: marcar como contratado", "bom"] : ["contratado_pend", `Marcar como contratado mesmo com ${pr.faltam.length} pendência(s)`, "ruim"], ["banco", "★ Vaga não abriu: voltar para o Banco de Talentos", "neutro"]] };
+      return { botoes: [pr.completo ? ["contratado", "✓ Documentação completa: marcar como contratado", "bom"] : ["contratado_pend", `Marcar como contratado mesmo com ${pr.faltam.length} pendência(s)`, "ruim"], ["banco", "Vaga não abriu: voltar para o Banco de Talentos", "neutro"]] };
     }
     if (e === "desistiu") return { botoes: [["reativar", `Retomar o processo (volta para ${T.ETAPAS[item.r.desistencia?.etapa]?.rot ?? "a triagem"})`, "primario"]] };
     if (e === "bloqueado") return { bloqueio: `Reprovado ${item.r.status.motivo_bloqueio === "cpf" ? "na verificação de CPF" : "na entrevista"}: bloqueado até ${dataBR(item.r.status.bloqueado_ate)}.`, botoes: [] };
@@ -440,7 +450,7 @@
     const v = item.r.verificacao || {}, fontes = v.fontes || {}, sc = T.situacaoCpf(v), e = T.etapaAtual(item.r);
     const aberta = e === "verificacao";
     return `<section class="bt-cpf"><details class="bt-cpf-det"${aberta ? " open" : ""}>
-      <summary><h4>🛡 Verificação de CPF</h4><span class="bt-cpf-sit bt-cpf-${sc.situacao}">${sc.situacao === "ok" ? "Nada consta" : sc.situacao === "analise" ? (v.decisao ? `Análise: ${v.decisao === "liberado" ? "liberado" : "reprovado"}` : "Análise humana") : "Pendente"}</span></summary>
+      <summary><h4>Verificação de CPF</h4><span class="bt-cpf-sit bt-cpf-${sc.situacao}">${sc.situacao === "ok" ? "Nada consta" : sc.situacao === "analise" ? (v.decisao ? `Análise: ${v.decisao === "liberado" ? "liberado" : "reprovado"}` : "Análise humana") : "Pendente"}</span></summary>
       <form id="bt-cpf-form" autocomplete="off">
         <div class="bt-docs-dados">
           <label class="bt-campo"><span>CPF do candidato</span><input class="select" name="cpf" inputmode="numeric" maxlength="14" placeholder="000.000.000-00" value="${esc(T.formatarCpf(v.cpf || item.r.cand.cpf || ""))}" /><small class="bt-cpf-val" id="bt-cpf-val"></small></label>
@@ -488,7 +498,7 @@
   // ---------- intermunicipal (pedido de 04/12) ----------
   function deslocamentoHtml(item) {
     const d = item.r.deslocamento || {};
-    return `<section><h4>🚌 Deslocamento intermunicipal</h4>
+    return `<section><h4>Deslocamento intermunicipal</h4>
       <form id="bt-desl-form" class="bt-desl">
         <label class="bt-check"><input type="checkbox" name="outra_cidade"${d.outra_cidade ? " checked" : ""} /> Mora em outra cidade</label>
         <label class="bt-campo"><span>Cidade de origem</span><input class="select" name="cidade" maxlength="60" value="${esc(d.cidade || "")}" placeholder="Ex.: Bezerros" /></label>
@@ -572,10 +582,10 @@
     if (topo !== entrevistando(item) || (!topo && !item.r.entrevista)) return "";
     const ent = entDe(item);
     return `<section class="bt-ent"><details class="bt-cpf-det"${topo ? " open" : ""}>
-      <summary><h4>🗣 Roteiro de entrevista · FORM 124</h4><span class="bt-docs-resumo" id="bt-ent-cont">${esc(contEnt(ent))}</span></summary>
+      <summary><h4>Roteiro de entrevista · FORM 124</h4><span class="bt-docs-resumo" id="bt-ent-cont">${esc(contEnt(ent))}</span></summary>
       <form id="bt-ent-form" autocomplete="off">
         <p class="footnote" style="margin:0 0 10px;">Mesmas perguntas e mesma ordem do FORM 124. Nenhum campo é obrigatório: preencha o que precisar e salve.</p>
-        <div class="bt-ent-arq"><label class="btn"><input type="file" id="bt-ent-arq" accept=".xlsx,.xlsm,.docx,.pdf,.txt" hidden />📄 Subir FORM 124 preenchido</label><span class="footnote" id="bt-ent-arq-msg" role="status">Excel, Word ou PDF digitado: as respostas entram nos campos. Não lê letra de mão.</span></div>
+        <div class="bt-ent-arq"><label class="btn"><input type="file" id="bt-ent-arq" accept=".xlsx,.xlsm,.docx,.pdf,.txt" hidden />${ic("arquivo")}Subir FORM 124 preenchido</label><span class="footnote" id="bt-ent-arq-msg" role="status">Excel, Word ou PDF digitado: as respostas entram nos campos. Não lê letra de mão.</span></div>
         <div class="bt-docs-dados">
           <label class="bt-campo"><span>Data de nascimento (para consulta)</span><input type="date" class="select" name="nascimento" max="2099-12-31" value="${esc(ent.nascimento ?? item.r.cand.nascimento ?? "")}" /></label>
           <label class="bt-campo"><span>CPF (para consulta)</span><input class="select" name="cpf" inputmode="numeric" maxlength="14" placeholder="000.000.000-00" value="${esc(item.r.verificacao?.cpf ? T.formatarCpf(item.r.verificacao.cpf) : ent.cpf ?? T.formatarCpf(item.r.cand.cpf || ""))}"${item.r.verificacao?.cpf ? ` readonly title="Já informado na verificação de CPF"` : ""} /></label>
@@ -663,14 +673,14 @@
     const p = item.r.docs_pedido, link = linkDe(item), zap = String(item.r.cand.telefone).replace(/\D/g, "").length >= 10;
     const pedir = ["aprovado", "documentacao"].includes(etapaVista(item));
     if (!pedir && !item.r.docs_link) return "";
-    return `<section class="bt-pedido">${pedir ? `<h4>📨 Solicitar documentos obrigatórios</h4>
+    return `<section class="bt-pedido">${pedir ? `<h4>Solicitar documentos obrigatórios</h4>
       ${p ? `<p class="bt-docs-ok">✓ Solicitado em ${dataHoraBR(p.em)}${p.por ? ` por ${esc(p.por)}` : ""}.</p>` : `<p class="bt-aviso">Aprovado no teste prático: falta pedir os documentos ao candidato.</p>`}
       ${link ? `<label class="bt-campo"><span>Link deste candidato para enviar os documentos (vale até ${dataBR(item.r.docs_link.expira)})</span><input class="select" id="bt-pd-link" value="${esc(link)}" readonly /></label>`
-        : `<p class="bt-aviso" id="bt-pd-lembrete">⚠ ${item.r.docs_link ? "O link venceu. Gere outro" : "Lembre do link: gere o link"} antes de mandar a mensagem.</p><button type="button" class="btn btn-primary" id="bt-pd-gerar" style="margin-bottom:10px;">🔗 Gerar link para envio dos documentos</button>`}
+        : `<p class="bt-aviso" id="bt-pd-lembrete">⚠ ${item.r.docs_link ? "O link venceu. Gere outro" : "Lembre do link: gere o link"} antes de mandar a mensagem.</p><button type="button" class="btn btn-primary" id="bt-pd-gerar" style="margin-bottom:10px;">${ic("link")}Gerar link para envio dos documentos</button>`}
       <label class="bt-campo"><span>Mensagem (pode editar)</span><textarea class="select" id="bt-pd-msg" rows="9">${esc(mensagemDocs(item, link))}</textarea></label>
-      <div class="bt-docs-acoes">${zap ? `<button type="button" class="btn${link ? " btn-primary" : ""}" id="bt-pd-zap">Abrir no WhatsApp</button>` : ""}<button type="button" class="btn" id="bt-pd-qr">▦ QR code</button><button type="button" class="btn" id="bt-pd-copiar">Copiar mensagem</button></div>
+      <div class="bt-docs-acoes">${zap ? `<button type="button" class="btn${link ? " btn-primary" : ""}" id="bt-pd-zap">Abrir no WhatsApp</button>` : ""}<button type="button" class="btn" id="bt-pd-qr">${ic("qr")}QR code</button><button type="button" class="btn" id="bt-pd-copiar">Copiar mensagem</button></div>
       <p class="footnote" style="margin:6px 0 0;">Ao abrir no WhatsApp ou copiar, o pedido fica registrado na ficha. Quem envia é você.</p>` : ""}
-      ${item.r.docs_link ? `<div class="bt-docs-grupo">Documentos recebidos pelo link <button type="button" class="bt-atalho" id="bt-rec-atualizar">↻ Atualizar</button></div><div id="bt-recebidos"><p class="footnote">Verificando…</p></div>` : ""}</section>`;
+      ${item.r.docs_link ? `<div class="bt-docs-grupo">Documentos recebidos pelo link <button type="button" class="bt-atalho" id="bt-rec-atualizar">${ic("atualizar")}Atualizar</button></div><div id="bt-recebidos"><p class="footnote">Verificando…</p></div>` : ""}</section>`;
   }
   async function gerarLink(item, pedido = false) {
     const hex = (u) => [...u].map((x) => x.toString(16).padStart(2, "0")).join("");
@@ -710,7 +720,7 @@
       caixa(`<div class="card-title">QR code de ${esc(item.r.cand.nome)}</div>
         <p class="footnote">Mostre para o candidato apontar a câmera, ou baixe e mande a imagem no WhatsApp. O que ele enviar cai na ficha dele.</p>
         <img src="${png}" alt="QR code para ${esc(item.r.cand.nome)} enviar os documentos" class="bt-qr-img" />
-        <div class="bt-qr-botoes"><a class="btn btn-primary" href="${png}" download="qrcode-documentos-${esc(T.semAcento(item.r.cand.nome).replace(/[^a-z0-9]+/g, "-"))}.png">⬇ Baixar QR code</a><button type="button" class="btn" id="bt-qd-copiar">Copiar link</button></div>`);
+        <div class="bt-qr-botoes"><a class="btn btn-primary" href="${png}" download="qrcode-documentos-${esc(T.semAcento(item.r.cand.nome).replace(/[^a-z0-9]+/g, "-"))}.png">${ic("baixar")}Baixar QR code</a><button type="button" class="btn" id="bt-qd-copiar">Copiar link</button></div>`);
       document.getElementById("bt-qd-copiar").onclick = async (e) => { try { await navigator.clipboard.writeText(link); e.target.textContent = "Copiado ✓"; } catch { e.target.textContent = "Não consegui copiar"; } };
     } catch (e) { caixa(`<p>Não consegui gerar o QR code: ${esc(e?.message || "sem internet. Tente de novo.")}</p>`); }
   }
@@ -764,7 +774,7 @@
         <div class="section-head" style="margin-bottom:8px;"><h2>Documentos de admissão · ${UGB}</h2><span class="chip chip-neutral">${gente.length} candidato(s)</span></div>
         <div class="bt-kpis">${kpi("bt-k1", "Falta pedir", gente.filter((x) => !x.r.docs_pedido).length, "aprovados sem pedido")}${kpi("bt-k2", "Aguardando", "…", "pedido feito, nada chegou")}${kpi("bt-k3", "Para conferir", "…", "entregues, falta o RH olhar")}${kpi("bt-k4", "Completos", gente.filter((x) => T.progressoDocs(x.r.docs).completo).length, "todos os obrigatórios")}</div>
         <p class="footnote" style="margin:12px 0;">Cada link é de um candidato só: o que chega por ele cai sozinho na linha e na ficha dessa pessoa. Clique em <b>Gerar QR code</b> para ele enviar na hora, ou no nome para mandar o link no WhatsApp e abrir os documentos.</p>
-        <div class="bt-docs-acoes"><button type="button" class="btn btn-primary" id="bt-ed-qr">▦ Gerar QR code para o candidato</button><a class="btn" href="documentos.html#previa" target="_blank" rel="noopener">👁 Testar a página do candidato (não grava)</a><button type="button" class="btn" id="bt-ed-form">🖨 Imprimir FORM 26 em branco</button><button type="button" class="btn" id="bt-ed-atualizar">↻ Atualizar</button></div>
+        <div class="bt-docs-acoes"><button type="button" class="btn btn-primary" id="bt-ed-qr">${ic("qr")}Gerar QR code para o candidato</button><a class="btn" href="documentos.html#previa" target="_blank" rel="noopener">${ic("olho")}Testar a página do candidato (não grava)</a><button type="button" class="btn" id="bt-ed-form">${ic("imprimir")}Imprimir FORM 26 em branco</button><button type="button" class="btn" id="bt-ed-atualizar">${ic("atualizar")}Atualizar</button></div>
       </div>
       <div class="card">${gente.length ? `<div class="table-wrap"><table class="data bt-tab"><thead><tr><th>Candidato</th><th>Pedido</th><th>Recebidos pelo link</th><th>Checklist (FORM 26)</th><th>QR code</th></tr></thead><tbody>
         ${gente.map((x) => { const r = x.r, pr = T.progressoDocs(r.docs), pz = prazoDocs(r.docs), l = r.docs_link; return `<tr class="bt-linha" data-id="${x.id}" tabindex="0">
@@ -772,7 +782,7 @@
           <td>${r.docs_pedido ? `✓ ${dataBR(r.docs_pedido.em)}` : "⚠ Falta pedir"}<small>${!l ? "link ainda não gerado" : linkDe(x) ? `link vale até ${dataBR(l.expira)}` : "link vencido"}</small>${linkDe(x) ? `<a class="bt-pag" href="${esc(linkDe(x))}" target="_blank" rel="noopener">abrir a página dele ↗</a>` : ""}</td>
           <td data-rec="${x.id}">${l ? "Verificando…" : "—"}</td>
           <td>${pr.ok}/${pr.total} obrigatórios<div class="bt-ader"><i style="width:${(pr.ok / pr.total) * 100}%; background:${pr.completo ? "#2E9E5B" : "#B86A00"}"></i></div>${pz ? `<small>prazo ${pz.limite.toLocaleDateString("pt-BR")}${pz.vencido && !pr.completo ? " · VENCIDO" : ""}</small>` : ""}</td>
-          <td><button type="button" class="btn btn-primary" data-qr="${x.id}">▦ Gerar QR code</button></td></tr>`; }).join("")}</tbody></table></div>`
+          <td><button type="button" class="btn btn-primary" data-qr="${x.id}">${ic("qr")}Gerar QR code</button></td></tr>`; }).join("")}</tbody></table></div>`
         : `<p class="footnote" style="padding:12px 0;">Nenhum candidato aprovado no teste prático nesta obra ainda.</p>`}</div>
       ${antes.length ? `<div class="card"><div class="section-head" style="margin-bottom:8px;"><h2>Próximos</h2><span class="chip chip-neutral">${antes.length} em etapas anteriores</span></div>
         <p class="footnote" style="margin:0 0 10px;">Os documentos são pedidos depois da aprovação no teste prático. Quando isso acontecer, o candidato sobe para a lista acima.</p>
@@ -791,7 +801,7 @@
     const nomeDoc = (k) => (k === "emergencia" ? "Contato de emergência" : (T.DOCS_CANDIDATO.find((d) => d.id === k)?.rot ?? k).replace(/ \(.*\)/, ""));
     gente.filter((x) => x.r.docs_link).forEach((x) => {
       const lista = recebidos.get(x.id), n = paraConferir(x).length;
-      content.querySelector(`[data-rec="${x.id}"]`).innerHTML = !lista ? "Não consegui verificar" : lista.length ? `<b>${lista.length} arquivo(s)</b><small>${esc([...new Set(lista.map((a) => nomeDoc(a.doc)))].join(", "))}</small><small>${n ? `✅ no checklist · ${n} para conferir` : "✅ no checklist"}</small>` : "Nada ainda";
+      content.querySelector(`[data-rec="${x.id}"]`).innerHTML = !lista ? "Não consegui verificar" : lista.length ? `<b>${lista.length} arquivo(s)</b><small>${esc([...new Set(lista.map((a) => nomeDoc(a.doc)))].join(", "))}</small><small>${n ? `✓ no checklist · ${n} para conferir` : "✓ no checklist"}</small>` : "Nada ainda";
     });
     document.getElementById("bt-k2").textContent = gente.filter((x) => x.r.docs_pedido && !recebidos.get(x.id)?.length && !T.progressoDocs(x.r.docs).completo).length;
     document.getElementById("bt-k3").textContent = gente.filter((x) => paraConferir(x).length).length;
@@ -860,7 +870,7 @@
     if (!lista?.length) { caixa.innerHTML = `<p class="footnote">O candidato ainda não enviou nada.</p>`; return; }
     const rot = (k) => (k === "emergencia" ? "Contato de emergência" : T.DOCS_CANDIDATO.find((d) => d.id === k)?.rot ?? k);
     caixa.innerHTML = `<ul class="bt-recebidos">${lista.map((x) => `<li><span><b>${esc(rot(x.doc))}</b><small>${dataHoraBR(x.em)}</small></span><button type="button" class="btn" data-arq="${esc(x.nome)}">Abrir</button></li>`).join("")}</ul>
-      <p class="footnote" style="margin:0;">✅ Já marcados como Entregue no checklist. Depois de olhar, mude para Conferido; se a foto estiver ruim, volte para Pendente e peça outra.</p>`;
+      <p class="footnote" style="margin:0;">✓ Já marcados como Entregue no checklist. Depois de olhar, mude para Conferido; se a foto estiver ruim, volte para Pendente e peça outra.</p>`;
     caixa.querySelectorAll("[data-arq]").forEach((b) => b.addEventListener("click", async () => {
       b.disabled = true; b.textContent = "Abrindo…";
       try {
@@ -899,14 +909,14 @@
           <div style="min-width:0; flex:1;"><h3>${esc(c.nome)}</h3><div>${chipVinculo(r)}${chipEtapa(etapaVista(item), subEtapa(item))}</div></div>
           <button type="button" class="bt-fechar" id="bt-fechar" aria-label="Fechar">✕</button>
         </div>
-        ${ac.bloqueio || rs.outros > 0 ? `<div class="bt-alerta">${ac.bloqueio ? `⛔ ${esc(ac.bloqueio)}` : ""}${rs.outros > 0 ? `<div>⚠ Esta pessoa tem ${rs.outros} outro(s) envio(s) no banco (mesmo CPF, telefone ou e-mail).</div>` : ""}</div>` : ""}
+        ${ac.bloqueio || rs.outros > 0 ? `<div class="bt-alerta">${ac.bloqueio ? `${esc(ac.bloqueio)}` : ""}${rs.outros > 0 ? `<div>⚠ Esta pessoa tem ${rs.outros} outro(s) envio(s) no banco (mesmo CPF, telefone ou e-mail).</div>` : ""}</div>` : ""}
         ${avisoFicha ? `<div class="bt-aviso-ficha${avisoFicha.startsWith("⚠") ? " ruim" : ""}" role="status">${avisoFicha}</div>` : ""}
         <section class="bt-acoes bt-passo" style="--cor:${T.ETAPAS[etapaVista(item)]?.cor}"><h4>Próximo passo · ${esc(T.ETAPAS[etapaVista(item)]?.rot)}</h4>
           ${ac.aviso ? `<p class="bt-aviso">${esc(ac.aviso)}</p>` : ""}
           ${ac.botoes.length ? `${ac.extra ?? ""}<label class="bt-campo"><span>Observação (opcional)</span><textarea class="select" id="bt-obs" rows="2"></textarea></label>
             <div class="bt-botoes">${ac.botoes.map(([k, rot, tom]) => `<button type="button" class="bt-acao bt-${tom}" data-acao="${k}">${esc(rot)}</button>`).join("")}</div>` : `<p class="footnote">${etapaVista(item) === "contratado" ? "Candidato contratado." : ac.aviso ? "" : "Nenhuma ação disponível nesta etapa."}</p>`}
         </section>
-        ${entrevistaHtml(item, true, ac) || (etapaVista(item) === "eliminado" ? "" : `<button type="button" class="btn" id="bt-ent-fazer">🗣 ${r.entrevista ? "Ver ou editar a entrevista" : "Fazer entrevista (FORM 124)"}</button>`)}
+        ${entrevistaHtml(item, true, ac) || (etapaVista(item) === "eliminado" ? "" : `<button type="button" class="btn" id="bt-ent-fazer">${ic("conversa")}${r.entrevista ? "Ver ou editar a entrevista" : "Fazer entrevista (FORM 124)"}</button>`)}
         ${etapaVista(item) === "verificacao" ? verificacaoHtml(item, ac) : ""}
         ${etapaVista(item) === "documentacao" ? pedidoDocsHtml(item) + docsHtml(item) : ""}
         <section><h4>Contato</h4>
@@ -940,10 +950,10 @@
         <section><h4>Currículo</h4>
           ${Object.keys(c.experiencias || {}).length ? `<ul class="bt-exp">${Object.entries(c.experiencias).map(([k, v]) => `<li><b>${esc(T.rotFuncao(k))}</b> · ${esc(T.EXP.find((e) => e.k === v)?.rot ?? "")}</li>`).join("")}</ul>` : ""}
           ${r.texto_cv?.trim() ? `<details class="bt-cvtexto"><summary>Texto lido do currículo (base da triagem)</summary><p class="bt-texto">${esc(r.texto_cv.trim().slice(0, 4000))}</p></details>` : `<p class="footnote">${r.arquivo?.tipo?.startsWith("image/") ? "Currículo em foto: a triagem ainda não leu o texto." : "Sem texto legível no currículo."}</p>`}
-          ${item.tem_cv && r.arquivo?.tipo?.startsWith("image/") ? `<button type="button" class="btn${r.texto_cv?.trim() ? "" : " btn-primary"}" id="bt-ocr" style="margin-bottom:8px;">${r.texto_cv?.trim() ? "🔍 Ler a foto de novo" : "🔍 Ler texto da foto e refazer a triagem"}</button>` : ""}
+          ${item.tem_cv && r.arquivo?.tipo?.startsWith("image/") ? `<button type="button" class="btn${r.texto_cv?.trim() ? "" : " btn-primary"}" id="bt-ocr" style="margin-bottom:8px;">${r.texto_cv?.trim() ? "Ler a foto de novo" : "Ler texto da foto e refazer a triagem"}</button>` : ""}
           ${c.experiencia_texto ? `<p class="bt-texto">${esc(c.experiencia_texto)}</p>` : ""}
           ${c.cursos?.length ? `<div class="bt-cursos">${c.cursos.map((x) => `<span>${esc(x)}</span>`).join("")}</div>` : ""}
-          ${item.tem_cv ? `<button type="button" class="btn" id="bt-cv">📄 Abrir currículo (${esc(r.arquivo?.tipo === "application/pdf" ? "PDF" : "foto")})</button>` : `<p class="footnote">Sem arquivo de currículo.</p>`}
+          ${item.tem_cv ? `<button type="button" class="btn" id="bt-cv">${ic("arquivo")}Abrir currículo (${esc(r.arquivo?.tipo === "application/pdf" ? "PDF" : "foto")})</button>` : `<p class="footnote">Sem arquivo de currículo.</p>`}
         </section>
         ${deslocamentoHtml(item)}
         ${["eliminado", "verificacao"].includes(etapaVista(item)) || !r.verificacao ? "" : verificacaoHtml(item)}
@@ -1013,13 +1023,13 @@
     const linha = (doc) => {
       const v = d.itens?.[doc.id] ?? "pendente";
       return `<div class="bt-doc bt-doc-${v}">
-        <div class="bt-doc-txt"><b>${esc(doc.rot)}${doc.obrig ? ` <span class="bt-obrig" title="Obrigatório">*</span>` : ""}${d.auto?.[doc.id] && ["entregue", "conferido"].includes(v) ? ` <span class="bt-auto">✅ enviado pelo candidato</span>` : ""}</b>${doc.cond || doc.obs ? `<small>${esc([doc.cond, doc.obs].filter(Boolean).join(" "))}</small>` : ""}</div>
+        <div class="bt-doc-txt"><b>${esc(doc.rot)}${doc.obrig ? ` <span class="bt-obrig" title="Obrigatório">*</span>` : ""}${d.auto?.[doc.id] && ["entregue", "conferido"].includes(v) ? ` <span class="bt-auto">✓ enviado pelo candidato</span>` : ""}</b>${doc.cond || doc.obs ? `<small>${esc([doc.cond, doc.obs].filter(Boolean).join(" "))}</small>` : ""}</div>
         <div class="bt-doc-seg" role="group" aria-label="${esc(doc.rot)}">${Object.entries(T.DOC_STATUS).map(([k, s]) => `<button type="button" data-doc="${doc.id}" data-v="${k}" aria-pressed="${v === k}" style="--cor:${s.cor}">${k === "na" ? "N/A" : s.rot}</button>`).join("")}</div>
       </div>`;
     };
     const naEtapa = ["documentacao", "contratado"].includes(T.etapaAtual(item.r));
     return `<section class="bt-docs"><details class="bt-docs-det"${naEtapa || editando || rascunhoAberto.has(item.id) ? " open" : ""}>
-      <summary><h4>📋 Checklist de documentação · FORM 26</h4><span class="bt-docs-resumo">${pr.ok}/${pr.total} obrigatórios${naEtapa ? "" : " · abre de vez na etapa Documentação"}</span></summary>
+      <summary><h4>Checklist de documentação · FORM 26</h4><span class="bt-docs-resumo">${pr.ok}/${pr.total} obrigatórios${naEtapa ? "" : " · abre de vez na etapa Documentação"}</span></summary>
       ${naEtapa ? "" : `<p class="footnote" style="margin:0 0 10px;">O candidato ainda não chegou na etapa Documentação, mas você já pode adiantar o que ele entregou.</p>`}
       <div class="bt-docs-prog">
         <div class="bt-docs-num"><b>${pr.ok}</b>/${pr.total}<small>obrigatórios entregues</small></div>
@@ -1040,7 +1050,7 @@
       <div class="bt-docs-acoes">
         <button type="button" class="btn btn-primary" id="bt-docs-salvar"${editando ? "" : " disabled"}>${editando ? "Salvar documentação" : "Documentação salva"}</button>
         <button type="button" class="btn" id="bt-docs-descartar"${editando ? "" : " hidden"}>Descartar alterações</button>
-        <button type="button" class="btn" id="bt-docs-imprimir">🖨 Imprimir FORM 26</button>
+        <button type="button" class="btn" id="bt-docs-imprimir">${ic("imprimir")}Imprimir FORM 26</button>
         <span class="bt-docs-aviso" id="bt-docs-aviso"${editando ? "" : " hidden"}>• alterações não salvas</span>
       </div>
     </details></section>`;
@@ -1115,7 +1125,7 @@
     modal.innerHTML = `<div class="bt-fundo" id="bt-fundo"></div>
       <div class="bt-qr-box bt-ck-box" role="dialog" aria-label="Checklist de documentação">
         <button type="button" class="bt-fechar" id="bt-ck-fechar" aria-label="Fechar">✕</button>
-        <div class="card-title">📋 Checklist de documentação para admissão · FORM 26</div>
+        <div class="card-title">Checklist de documentação para admissão · FORM 26</div>
         <p class="footnote">O checklist de cada candidato fica na ficha dele. Ele abre na etapa <b>Documentação</b>, que começa assim que ele é aprovado no teste prático.</p>
         <div class="bt-ck-tit">Candidatos em documentação</div>
         ${emDoc.length ? `<div class="bt-ck-lista">${emDoc.map((x) => { const pr = T.progressoDocs(x.r.docs), pz = prazoDocs(x.r.docs), doc = etapaVista(x) === "documentacao"; return `
@@ -1129,7 +1139,7 @@
           <div class="bt-ck-tit">Documentos do candidato (até 3 dias antes da admissão)</div><ul>${T.DOCS_CANDIDATO.map(item).join("")}</ul>
           <div class="bt-ck-tit">Responsabilidade da empresa</div><ul>${T.DOCS_EMPRESA.map(item).join("")}</ul>
         </details>
-        <button type="button" class="btn" id="bt-ck-branco">🖨 Imprimir FORM 26 em branco</button>
+        <button type="button" class="btn" id="bt-ck-branco">${ic("imprimir")}Imprimir FORM 26 em branco</button>
       </div>`;
     const fechar = () => { modal.innerHTML = ""; };
     document.getElementById("bt-fundo").onclick = fechar;
@@ -1374,8 +1384,8 @@
         <p class="footnote">Imprima e cole na obra, ou mande a imagem no WhatsApp. Quem escanear abre o formulário e envia o currículo; não vê os outros candidatos.</p>
         <img src="${png}" alt="Cartaz Trabalhe com a gente, com QR code para enviar currículo" class="bt-qr-img" />
         <div class="bt-qr-botoes">
-          <a class="btn btn-primary" href="${png}" download="cartaz-banco-de-talentos-${UGB}.png">⬇ Baixar cartaz</a>
-          <button type="button" class="btn" id="bt-imprimir">🖨 Imprimir</button>
+          <a class="btn btn-primary" href="${png}" download="cartaz-banco-de-talentos-${UGB}.png">${ic("baixar")}Baixar cartaz</a>
+          <button type="button" class="btn" id="bt-imprimir">${ic("imprimir")}Imprimir</button>
         </div>
         <div class="bt-link"><input class="select" readonly value="${esc(LINK_PUBLICO)}" id="bt-link" /><button type="button" class="btn" id="bt-copiar">Copiar link</button></div>`;
       document.getElementById("bt-qr-fechar").onclick = fechar;

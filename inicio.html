@@ -26,14 +26,14 @@
     position: relative; z-index: 1;
     font-family: var(--font-display); font-weight: 700; color: #FBF1E3;
     font-size: clamp(30px, 5vw, 46px); letter-spacing: 0.01em; margin-bottom: 22px; text-align: center;
-    text-shadow: 0 2px 14px rgba(0,0,0,0.4);
+    
   }
   .login-wrap { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; }
 
   .login-card {
     width: 100%; max-width: 380px;
-    background: var(--surface-raised); border-radius: 18px;
-    box-shadow: 0 24px 60px rgba(30, 14, 12, 0.28);
+    background: var(--surface-raised); border-radius: 10px;
+    box-shadow: 0 10px 30px rgba(30, 14, 12, 0.22);
     padding: 36px 32px 30px;
     display: flex; flex-direction: column; align-items: center; gap: 22px;
   }
@@ -41,7 +41,7 @@
   .login-form { width: 100%; display: flex; flex-direction: column; gap: 12px; }
   .login-field {
     width: 100%; padding: 13px 14px; border-radius: 10px;
-    border: 1px solid var(--border-strong); background: var(--page);
+    border: 1px solid var(--border-strong); background: var(--surface-raised);
     color: var(--ink); font-size: 14.5px; font-family: inherit; text-align: left;
   }
   .login-field:focus { outline: 2px solid var(--accent); outline-offset: 1px; }

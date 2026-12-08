@@ -29,14 +29,14 @@
     position: relative; z-index: 1;
     font-family: var(--font-display); font-weight: 600; color: #FBF1E3;
     font-size: clamp(22px, 3.4vw, 30px); margin-bottom: 18px; text-align: center;
-    text-shadow: 0 2px 10px rgba(0,0,0,0.45);
+    
   }
   .login-wrap { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; }
 
   .cidade-card {
     width: min(640px, calc(100vw - 48px));
-    background: var(--surface-raised); border-radius: 18px;
-    box-shadow: 0 24px 60px rgba(30, 14, 12, 0.28);
+    background: var(--surface-raised); border-radius: 10px;
+    box-shadow: 0 10px 30px rgba(30, 14, 12, 0.22);
     padding: 32px 28px 26px;
     display: flex; flex-direction: column; align-items: center; gap: 20px;
   }
@@ -49,7 +49,7 @@
      2026-09-25. Cada região é uma caixa com a mesma grade de botões dentro. */
   .cidade-grid.regioes { display: flex; flex-direction: column; gap: 14px; }
   .regiao-box {
-    border: 1px solid var(--border-strong); border-radius: 16px; padding: 14px 14px 16px;
+    border: 1px solid var(--border-strong); border-radius: 8px; padding: 14px 14px 16px;
     background: var(--surface);
   }
   .regiao-titulo {
@@ -59,12 +59,11 @@
   .regiao-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 10px; }
   .cidade-opt {
     display: flex; flex-direction: column; align-items: center; gap: 4px;
-    padding: 18px 10px; border-radius: 14px; border: 1px solid var(--border-strong);
-    background: var(--page); color: var(--ink); cursor: pointer; text-align: center;
+    padding: 18px 10px; border-radius: 8px; border: 1px solid var(--border-strong);
+    background: var(--surface-raised); color: var(--ink); cursor: pointer; text-align: center;
     font-family: inherit; transition: border-color .12s ease, background .12s ease, box-shadow .12s ease;
-    box-shadow: 0 6px 16px rgba(30, 14, 12, 0.06);
   }
-  .cidade-opt:hover { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 10px 22px rgba(30, 14, 12, 0.12); }
+  .cidade-opt:hover { border-color: var(--accent); background: var(--accent-soft); }
   .cidade-opt-label { font-size: 15px; font-weight: 700; }
   .cidade-sair {
     font-size: 12.5px; color: var(--ink-muted); background: none; border: none;
