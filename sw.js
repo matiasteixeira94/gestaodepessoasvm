@@ -10,6 +10,7 @@ const CORE_ASSETS = [
   "css/styles.css",
   "js/app.js",
   "js/talentos-comum.js",
+  "js/talentos-entrevista.js",
   "js/banco-talentos.js",
   "manifest.json",
   "assets/icons/icon-192.png",

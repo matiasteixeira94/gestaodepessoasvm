@@ -214,6 +214,9 @@ window.TALENTOS = (() => {
   const rotFuncao = (k) => FUNCOES.find((f) => f.k === k)?.rot ?? LEGADO[k] ?? k ?? "—";
   function idadeDe(n) { if (!n) return null; const d = new Date(`${n}T12:00:00`), h = new Date(); if (isNaN(d)) return null; let a = h.getFullYear() - d.getFullYear(); if (h < new Date(h.getFullYear(), d.getMonth(), d.getDate())) a--; return a > 10 && a < 90 ? a : null; }
 
+  // Setor (pedido de 08/12): quem classifica é o RH, na ficha.
+  const SETORES = ["INFRA", "UDE", "PRODUÇÃO", "GESTÃO"];
+
   // ---------- status do processo seletivo ----------
   // triagem -> verificação de CPF -> entrevista -> teste -> aprovado -> documentação -> contratado
   // reprovado na verificação de CPF ou na entrevista -> bloqueado por 6 meses
@@ -356,7 +359,7 @@ window.TALENTOS = (() => {
   ].filter(Boolean);
 
   return { api, chave, publica, cifrar, decifrar, abrir, sair, lerArquivo, MAX_ARQUIVO, FUNCOES, EXP, CURSOS, triar, dadosDoCv, rotFuncao, idadeDe,
-    FASES, MOTIVOS_DESISTENCIA, cpfValido, formatarCpf, FONTES_CPF, RESULTADOS_CPF, situacaoCpf,
+    SETORES, FASES, MOTIVOS_DESISTENCIA, cpfValido, formatarCpf, FONTES_CPF, RESULTADOS_CPF, situacaoCpf,
     DOCS_CANDIDATO, DOCS_EMPRESA, DOC_STATUS, progressoDocs, emergenciaOk,
     ETAPAS, MESES_BLOQUEIO, somaMeses, etapaAtual, chavesPessoa, semAcento, b64, d64 };
 })();

@@ -1561,3 +1561,23 @@ table.data.bt-tab { min-width: 760px; }
   .bt-colunas { grid-template-columns: 1fr 1fr; }
   .bt-funil { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+
+/* Banco de Talentos: setor, roteiro de entrevista, competências e pedido de documentos (08/12) */
+.bt-setor { display: inline-block; font-size: 10.5px; font-weight: 800; letter-spacing: .04em; padding: 1px 7px; border-radius: 6px; color: var(--accent); border: 1px solid currentColor; }
+.bt-setores, .bt-notas { display: flex; flex-wrap: wrap; gap: 6px; }
+.bt-setores button, .bt-notas button { font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: inherit; }
+.bt-notas button { font-size: 11.5px; padding: 5px 9px; font-weight: 600; }
+.bt-setores button[aria-pressed="true"], .bt-notas button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.bt-perg > span { color: var(--ink); font-weight: 600; }
+.bt-perg > span small { display: block; font-weight: 400; color: var(--ink-muted); margin-top: 2px; }
+.bt-ent textarea, .bt-pedido textarea { resize: vertical; min-height: 54px; line-height: 1.45; font-family: inherit; font-size: 13px; }
+.bt-comp { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; font-size: 12.5px; }
+.bt-comp-cab { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.bt-comp-cab small { color: var(--ink-muted); }
+.bt-comp-cab span { margin-left: auto; font-size: 11.5px; font-weight: 700; color: var(--ink-muted); }
+.bt-comp-bom .bt-comp-cab span { color: #2E9E5B; }
+.bt-comp-atencao .bt-comp-cab span { color: #B86A00; }
+.bt-comp p { margin: 4px 0; color: var(--ink-muted); }
+.bt-comp > small { display: block; margin: 3px 0; }
+.bt-comp .bt-notas { margin-top: 8px; }
+.bt-ent-salvar { position: sticky; bottom: -30px; z-index: 1; background: var(--surface-raised); padding: 10px 0; }

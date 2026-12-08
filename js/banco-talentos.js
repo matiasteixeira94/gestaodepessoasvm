@@ -22,8 +22,11 @@
 
   let acesso = null, itens = [], aberto = null, msg = "";
   const rascunho = new Map(); // id -> docs em edição (checklist FORM 26), até clicar em Salvar
+  const E = window.ENTREVISTA, RASC = "gp_talentos_entrevista_"; // roteiro de entrevista
+  const rascunhoEnt = new Map(); // id -> entrevista em digitação
+  let tRasc;
   const rascunhoAberto = new Set(); // fichas com o checklist aberto (pra não fechar ao marcar um item)
-  const st = { busca: "", funcao: "", etapa: "", ordem: "recentes", fase: "", de: "", ate: "" };
+  const st = { busca: "", funcao: "", setor: "", etapa: "", ordem: "recentes", fase: "", de: "", ate: "" };
   const dinheiro = (v) => (v === "" || v == null || isNaN(Number(v)) ? "—" : Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
   const hojeIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
   // filtro por data de envio (pedido de 04/12): vale para indicadores, painel, andamento e lista
@@ -78,6 +81,7 @@
         }
         catch { return { id: b.id, sha: b.sha, criado_em: b.criado_em, ilegivel: true }; }
       }));
+      await recuperarRascunhos();
       render();
     } catch (e) {
       content.innerHTML = `<div class="card"><p class="footnote">Não consegui carregar os currículos (${esc(e.message)}). <button class="btn" id="bt-tentar">Tentar de novo</button></p></div>`;
@@ -110,7 +114,8 @@
     if (e === "bloqueado") return `até ${dataBR(r.status?.etapa === "bloqueado" ? r.status.bloqueado_ate : restricao(item).ate)}`;
     if (e === "entrevista" && r.status.entrevista_em) return dataHoraBR(r.status.entrevista_em);
     if (e === "teste" && r.status.teste_em) return dataHoraBR(r.status.teste_em);
-    if (e === "documentacao") { const pr = T.progressoDocs(r.docs); return `${pr.ok}/${pr.total} documentos${prazoDocs(r.docs)?.vencido && !pr.completo ? " · prazo vencido" : ""}`; }
+    if (e === "aprovado" && !r.docs_pedido) return "⚠ solicitar documentos";
+    if (e === "documentacao") { const pr = T.progressoDocs(r.docs); return `${r.docs_pedido ? "" : "⚠ solicitar documentos · "}${pr.ok}/${pr.total} documentos${prazoDocs(r.docs)?.vencido && !pr.completo ? " · prazo vencido" : ""}`; }
     if (e === "verificacao") { const sc = T.situacaoCpf(r.verificacao); return sc.situacao === "ok" ? "nada consta" : sc.situacao === "analise" ? (r.verificacao?.decisao ? "análise concluída" : "⚠ análise humana") : "pendente"; }
     if (e === "desistiu") return [r.desistencia?.motivo, r.desistencia?.em ? dataBR(`${r.desistencia.em}T12:00:00`) : ""].filter(Boolean).join(" · ");
     if (e === "banco") { const h = r.status?.historico?.findLast?.((x) => x.etapa === "banco"); return h ? `desde ${dataBR(h.em)}` : ""; }
@@ -224,7 +229,7 @@
     legiveis.forEach((x) => cont[etapaVista(x)]++);
     const q = T.semAcento(st.busca);
     const fase = T.FASES[st.fase];
-    let lista = legiveis.filter((x) => (!st.etapa || etapaVista(x) === st.etapa) && (!fase || fase.etapas.includes(etapaVista(x))) && (!st.funcao || funcaoDe(x.r) === st.funcao) &&
+    let lista = legiveis.filter((x) => (!st.etapa || etapaVista(x) === st.etapa) && (!fase || fase.etapas.includes(etapaVista(x))) && (!st.funcao || funcaoDe(x.r) === st.funcao) && (!st.setor || (x.r.setor || "-") === st.setor) &&
       (!q || T.semAcento(`${x.r.cand.nome} ${x.r.cand.cidade ?? ""} ${x.r.deslocamento?.cidade ?? ""} ${x.r.cand.telefone} ${T.rotFuncao(funcaoDe(x.r))}`).includes(q)));
     lista.sort(st.ordem === "aderencia" ? (a, b) => aderencia(b.r) - aderencia(a.r) : st.ordem === "nome" ? (a, b) => a.r.cand.nome.localeCompare(b.r.cand.nome, "pt-BR") : (a, b) => new Date(b.criado_em) - new Date(a.criado_em));
     const funil = ["triagem", "verificacao", "entrevista", "teste", "aprovado", "banco", "documentacao", "contratado", "desistiu", "bloqueado", "liberado", "eliminado"];
@@ -272,15 +277,16 @@
           <input type="search" class="select" id="bt-busca" placeholder="Buscar nome, telefone, cidade, função…" value="${esc(st.busca)}" />
           <span class="bt-fases" role="group" aria-label="Fase">${[["", "Todas as fases"], ...Object.entries(T.FASES).map(([k, f]) => [k, f.rot])].map(([k, r]) => `<button type="button" data-fase="${k}" aria-pressed="${st.fase === k}">${esc(r)}</button>`).join("")}</span>
           <select class="select" id="bt-funcao"><option value="">Todas as funções</option>${T.FUNCOES.map((f) => `<option value="${f.k}"${st.funcao === f.k ? " selected" : ""}>${esc(f.rot)}</option>`).join("")}</select>
+          <select class="select" id="bt-setor" aria-label="Setor"><option value="">Todos os setores</option>${[...T.SETORES, "-"].map((s) => `<option value="${s}"${st.setor === s ? " selected" : ""}>${s === "-" ? "Sem setor" : s} (${legiveis.filter((x) => (x.r.setor || "-") === s).length})</option>`).join("")}</select>
           <select class="select" id="bt-ordem">${[["recentes", "Mais recentes"], ["aderencia", "Maior aderência"], ["nome", "Nome"]].map(([k, r]) => `<option value="${k}"${st.ordem === k ? " selected" : ""}>${r}</option>`).join("")}</select>
-          ${st.etapa || st.funcao || st.busca || st.fase ? `<button type="button" class="btn" id="bt-limpar">Limpar filtros</button>` : ""}
+          ${st.etapa || st.funcao || st.setor || st.busca || st.fase ? `<button type="button" class="btn" id="bt-limpar">Limpar filtros</button>` : ""}
           <span class="footnote" style="margin-left:auto;">${lista.length} candidato(s)${st.etapa ? ` · ${esc(T.ETAPAS[st.etapa].rot)}` : ""}</span>
         </div>
         ${lista.length ? `<div class="table-wrap"><table class="data bt-tab"><thead><tr><th>Candidato</th><th>Função (triagem)</th><th>Contato</th><th>Enviado</th><th>Status</th></tr></thead><tbody>
           ${lista.map((x) => { const r = x.r, rs = restricao(x), a = aderencia(r), id_ = idade(r.cand.nascimento), dl = r.deslocamento; return `
           <tr class="bt-linha" data-id="${x.id}" tabindex="0">
             <td><span class="bt-avatar">${esc(r.cand.nome.split(" ").filter((p) => p.length > 2).slice(0, 2).map((p) => p[0]).join(""))}</span><div class="bt-nome"><b>${esc(r.cand.nome)}</b>${rs.outros > 0 ? ` <span class="bt-dup" title="Mesma pessoa em outro envio">⚠ ${rs.outros + 1} envios</span>` : ""}${dl?.outra_cidade ? ` <span class="bt-inter" title="Intermunicipal">🚌 ${esc(dl.cidade || "outra cidade")}${dl.valor ? ` · ${dinheiro(dl.valor)}` : ""}</span>` : ""}<small>${[r.cand.cidade, id_ ? `${id_} anos` : "", r.cand.cnh ? `CNH ${r.cand.cnh}` : "", r.arquivo?.tipo === "application/pdf" ? "currículo em PDF" : r.arquivo ? "currículo em foto" : ""].filter(Boolean).map(esc).join(" · ")}</small></div></td>
-            <td><b>${esc(T.rotFuncao(funcaoDe(r)))}</b>${r.funcao_definida ? ` <small class="bt-tag">definida pelo RH</small>` : ""}<div class="bt-ader"><i style="width:${a}%; background:${a >= 60 ? "#2E9E5B" : a >= 35 ? "#E8B33A" : "#D64545"}"></i></div><small>${r.triagem?.sem_texto ? "📷 foto: ler o texto na ficha" : `${a}% de aderência`}${r.cand.funcao_desejada && r.cand.funcao_desejada !== funcaoDe(r) ? ` · quer ${esc(T.rotFuncao(r.cand.funcao_desejada).toLowerCase())}` : ""}</small></td>
+            <td>${r.setor ? `<span class="bt-setor">${esc(r.setor)}</span> ` : ""}<b>${esc(T.rotFuncao(funcaoDe(r)))}</b>${r.funcao_definida ? ` <small class="bt-tag">definida pelo RH</small>` : ""}<div class="bt-ader"><i style="width:${a}%; background:${a >= 60 ? "#2E9E5B" : a >= 35 ? "#E8B33A" : "#D64545"}"></i></div><small>${r.triagem?.sem_texto ? "📷 foto: ler o texto na ficha" : `${a}% de aderência`}${r.cand.funcao_desejada && r.cand.funcao_desejada !== funcaoDe(r) ? ` · quer ${esc(T.rotFuncao(r.cand.funcao_desejada).toLowerCase())}` : ""}</small></td>
             <td>${esc(r.cand.telefone)}<small>${esc(r.origem)}</small></td>
             <td>${dataBR(x.criado_em)}</td>
             <td>${chipEtapa(etapaVista(x), subEtapa(x))}</td>
@@ -288,7 +294,7 @@
           : `<p class="footnote" style="padding:12px 0;">${legiveis.length ? "Nenhum candidato neste filtro." : todosLegiveis.length ? "Nenhum currículo enviado neste período." : "Ainda não chegou nenhum currículo. Use o botão QR code para divulgar o link."}</p>`}
         ${itens.some((x) => x.ilegivel) ? `<p class="footnote">${itens.filter((x) => x.ilegivel).length} registro(s) não puderam ser abertos com esta chave.</p>` : ""}
       </div>
-      <p class="footnote">Regras: antes da entrevista o CPF passa pela verificação (registro encontrado vai para análise humana, nunca reprova sozinho). Reprovado na verificação de CPF ou na entrevista fica bloqueado por ${T.MESES_BLOQUEIO} meses; reprovado no teste prático não participa mais. Valem para a mesma pessoa em qualquer envio (CPF, telefone ou e-mail iguais). Currículos guardados criptografados; só abre com a senha do Banco de Talentos.</p>
+      <p class="footnote">Regras: antes da entrevista o CPF passa pela verificação (registro encontrado vai para análise humana, nunca reprova sozinho). Reprovado na verificação de CPF ou na entrevista fica bloqueado por ${T.MESES_BLOQUEIO} meses; reprovado no teste prático não participa mais. Valem para a mesma pessoa em qualquer envio (CPF, telefone ou e-mail iguais). Currículos guardados criptografados.</p>
       <div id="bt-modal"></div>`;
     msg = "";
     ligar();
@@ -299,8 +305,9 @@
     let tBusca;
     document.getElementById("bt-busca").addEventListener("input", (e) => { clearTimeout(tBusca); tBusca = setTimeout(() => { st.busca = e.target.value; render(); const b = document.getElementById("bt-busca"); b.focus(); b.setSelectionRange(b.value.length, b.value.length); }, 250); });
     document.getElementById("bt-funcao").addEventListener("change", (e) => { st.funcao = e.target.value; render(); });
+    document.getElementById("bt-setor").addEventListener("change", (e) => { st.setor = e.target.value; render(); });
     document.getElementById("bt-ordem").addEventListener("change", (e) => { st.ordem = e.target.value; render(); });
-    document.getElementById("bt-limpar")?.addEventListener("click", () => { Object.assign(st, { busca: "", funcao: "", etapa: "", fase: "" }); render(); });
+    document.getElementById("bt-limpar")?.addEventListener("click", () => { Object.assign(st, { busca: "", funcao: "", setor: "", etapa: "", fase: "" }); render(); });
     const periodo = () => { st.de = document.getElementById("bt-de").value; st.ate = document.getElementById("bt-ate").value; render(); };
     document.getElementById("bt-de").addEventListener("change", periodo);
     document.getElementById("bt-ate").addEventListener("change", periodo);
@@ -454,6 +461,129 @@
     });
   }
 
+  // ---------- roteiro de entrevista e competências (pedido de 08/12) ----------
+  // O que está sendo digitado fica em rascunhoEnt e, CIFRADO, na sessão da aba:
+  // volta se a página recarregar ou se o login cair no meio da entrevista.
+  function guardarRascunho(item, ent) {
+    rascunhoEnt.set(item.id, ent);
+    clearTimeout(tRasc);
+    tRasc = setTimeout(async () => {
+      const env = await T.cifrar(ent, acesso.pub);
+      if (rascunhoEnt.get(item.id) === ent) sessionStorage.setItem(RASC + item.id, JSON.stringify(env));
+    }, 600);
+  }
+  function limparRascunho(item) { rascunhoEnt.delete(item.id); sessionStorage.removeItem(RASC + item.id); }
+  async function recuperarRascunhos() {
+    for (const k of Object.keys(sessionStorage).filter((x) => x.startsWith(RASC))) {
+      const id = k.slice(RASC.length);
+      if (rascunhoEnt.has(id)) continue;
+      try { rascunhoEnt.set(id, await T.decifrar(JSON.parse(sessionStorage.getItem(k)), acesso.priv)); } catch { sessionStorage.removeItem(k); }
+    }
+  }
+  const entDe = (item) => rascunhoEnt.get(item.id) ?? item.r.entrevista ?? {};
+  const contEnt = (ent) => `${E.resumo(ent).respondidas}/${E.PERGUNTAS.length} respostas${ent.resultado ? ` · ${ent.resultado}` : ""}`;
+  const aspas = (l) => l.slice(0, 6).map((w) => `"${esc(w)}"`).join(", ");
+  const competenciasHtml = (ent) => E.analisar(ent.respostas).map((c) => `<div class="bt-comp bt-comp-${c.sinal}">
+      <div class="bt-comp-cab"><b>${esc(c.rot)}</b><small>${esc(c.origem)}</small><span>${esc(E.SINAIS[c.sinal])}</span></div>
+      <p>${esc(c.obs)}</p>
+      ${c.bons.length ? `<small>Favorável nas respostas: ${aspas(c.bons)}</small>` : ""}
+      ${c.pontos.length ? `<small>Atenção: ${aspas(c.pontos)}</small>` : ""}
+      ${c.sinal !== "bom" ? `<small><b>Pergunte:</b> ${esc(c.aprofundar)}</small>` : ""}
+      <div class="bt-notas" role="group" aria-label="Nota de ${esc(c.rot)}">${Object.entries(E.NOTAS).map(([n, rot]) => `<button type="button" data-comp="${c.id}" data-nota="${n}" aria-pressed="${String(ent.notas?.[c.id] ?? "") === n}">${n} · ${rot}</button>`).join("")}</div>
+    </div>`).join("");
+  function entrevistaHtml(item) {
+    const naEtapa = T.etapaAtual(item.r) === "entrevista";
+    if (!naEtapa && !item.r.entrevista && !rascunhoEnt.has(item.id)) return "";
+    const ent = entDe(item);
+    return `<section class="bt-ent"><details class="bt-cpf-det"${naEtapa || rascunhoEnt.has(item.id) ? " open" : ""}>
+      <summary><h4>🗣 Roteiro de entrevista · FORM 124</h4><span class="bt-docs-resumo" id="bt-ent-cont">${esc(contEnt(ent))}</span></summary>
+      <form id="bt-ent-form" autocomplete="off">
+        <label class="bt-campo"><span>Data de nascimento</span><input type="date" class="select" name="nascimento" value="${esc(ent.nascimento ?? item.r.cand.nascimento ?? "")}" /></label>
+        ${E.ROTEIRO.map((g) => `<div class="bt-docs-grupo">${esc(g.grupo)}</div>${g.itens.map(([id, rot, dica]) => `<label class="bt-campo bt-perg"><span>${esc(rot)}${dica ? `<small>${esc(dica)}</small>` : ""}</span><textarea class="select" name="p_${id}" rows="2" maxlength="1500">${esc(ent.respostas?.[id] ?? "")}</textarea></label>`).join("")}`).join("")}
+        <label class="bt-campo bt-perg"><span>Outras observações sobre o candidato</span><textarea class="select" name="obs" rows="3" maxlength="3000">${esc(ent.obs ?? "")}</textarea></label>
+        <div class="bt-docs-grupo">Análise de competências (AC) <small>· cultura Viana &amp; Moura</small></div>
+        <p class="footnote" style="margin:0 0 8px;">O sistema procura indícios nas respostas e sugere o que aprofundar. A nota é sua. Família, bebida e saúde não entram na análise.</p>
+        <div id="bt-comps">${competenciasHtml(ent)}</div>
+        <div class="bt-parecer"><b>Parecer de competências</b><p id="bt-ent-parecer">${esc(E.resumo(ent).texto)}</p></div>
+        <label class="bt-campo" style="margin-top:10px;"><span>Resultado final</span><select class="select" name="resultado"><option value="">Escolha…</option>${E.RESULTADOS.map((x) => `<option${ent.resultado === x ? " selected" : ""}>${x}</option>`).join("")}</select></label>
+        <div class="bt-docs-acoes bt-ent-salvar"><button type="submit" class="btn btn-primary">Salvar entrevista</button><span class="bt-docs-aviso" id="bt-ent-aviso"${rascunhoEnt.has(item.id) ? "" : " hidden"}>• alterações não salvas</span></div>
+      </form></details></section>`;
+  }
+  function ligarEntrevista(item) {
+    const form = document.getElementById("bt-ent-form");
+    if (!form) return;
+    const comps = document.getElementById("bt-comps");
+    const mudou = (notas = entDe(item).notas) => {
+      const ent = { ...entDe(item), nascimento: form.nascimento.value, obs: form.obs.value, resultado: form.resultado.value, notas: { ...notas },
+        respostas: Object.fromEntries(E.PERGUNTAS.map((p) => [p.id, form[`p_${p.id}`].value]).filter(([, v]) => v.trim())) };
+      guardarRascunho(item, ent);
+      comps.innerHTML = competenciasHtml(ent);
+      document.getElementById("bt-ent-parecer").textContent = E.resumo(ent).texto;
+      document.getElementById("bt-ent-cont").textContent = contEnt(ent);
+      document.getElementById("bt-ent-aviso").hidden = false;
+      return ent;
+    };
+    form.addEventListener("input", () => mudou());
+    comps.addEventListener("click", (ev) => {
+      const b = ev.target.closest("[data-nota]");
+      if (!b) return;
+      const notas = { ...entDe(item).notas };
+      if (String(notas[b.dataset.comp] ?? "") === b.dataset.nota) delete notas[b.dataset.comp]; else notas[b.dataset.comp] = Number(b.dataset.nota);
+      mudou(notas);
+    });
+    form.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const ent = mudou();
+      salvar(item, (n) => porEntrevista(n, ent), `Entrevista registrada: ${contEnt(ent)}`, () => limparRascunho(item));
+    });
+  }
+  function porEntrevista(n, ent) {
+    n.entrevista = { ...ent, parecer: E.resumo(ent).texto, atualizado_em: new Date().toISOString(), por: session.nome };
+    if (ent.nascimento) n.cand.nascimento = ent.nascimento;
+  }
+
+  // ---------- pedido de documentos depois do teste prático (pedido de 08/12) ----------
+  // O último link usado em qualquer ficha já vem preenchido nas próximas.
+  const linkDocs = () => itens.filter((x) => x.r?.docs_pedido?.link).sort((a, b) => new Date(b.r.docs_pedido.em) - new Date(a.r.docs_pedido.em))[0]?.r.docs_pedido.link ?? "";
+  const linkOk = (s) => /^https?:\/\/\S+\.\S+$/i.test(s);
+  function mensagemDocs(item, link) {
+    const d = docsDe(item), pz = prazoDocs(d);
+    const lista = T.DOCS_CANDIDATO.filter((x) => x.obrig && !["entregue", "conferido", "na"].includes(d.itens?.[x.id]));
+    return [
+      `Olá, ${item.r.cand.nome.split(" ")[0]}! Aqui é da Viana & Moura. Parabéns pela aprovação no teste prático!`,
+      `Para seguir com a sua admissão, precisamos destes documentos obrigatórios:\n${lista.map((x) => `• ${x.rot}${x.cond ? ` (${x.cond.replace(/\.$/, "").replace(/^./, (l) => l.toLowerCase())})` : ""}`).join("\n")}`,
+      "Precisamos também do nome, telefone e parentesco de um contato de emergência.",
+      `${link ? `Envie os documentos por este link: ${link}` : "Envie as fotos ou os PDFs por esta conversa."}${pz && !pz.vencido ? `\nPrazo: ${pz.limite.toLocaleDateString("pt-BR")}.` : ""}`,
+    ].join("\n\n");
+  }
+  function pedidoDocsHtml(item) {
+    if (!["aprovado", "documentacao"].includes(etapaVista(item))) return "";
+    const p = item.r.docs_pedido, link = p?.link || linkDocs(), zap = String(item.r.cand.telefone).replace(/\D/g, "").length >= 10;
+    return `<section class="bt-pedido"><h4>📨 Solicitar documentos obrigatórios</h4>
+      ${p ? `<p class="bt-docs-ok">✓ Solicitado em ${dataHoraBR(p.em)}${p.por ? ` por ${esc(p.por)}` : ""}.</p>` : `<p class="bt-aviso">Aprovado no teste prático: falta pedir os documentos ao candidato.</p>`}
+      <label class="bt-campo"><span>Link para envio dos documentos</span><input type="url" class="select" id="bt-pd-link" value="${esc(link)}" placeholder="https://…" /></label>
+      <p class="bt-aviso" id="bt-pd-lembrete"${linkOk(link) ? " hidden" : ""}>⚠ Lembre de colocar o link. Sem ele, a mensagem pede os documentos pela própria conversa.</p>
+      <label class="bt-campo"><span>Mensagem (pode editar)</span><textarea class="select" id="bt-pd-msg" rows="9">${esc(mensagemDocs(item, linkOk(link) ? link : ""))}</textarea></label>
+      <div class="bt-docs-acoes">${zap ? `<button type="button" class="btn btn-primary" id="bt-pd-zap">Abrir no WhatsApp</button>` : ""}<button type="button" class="btn" id="bt-pd-copiar">Copiar mensagem</button></div>
+      <p class="footnote" style="margin:6px 0 0;">Ao abrir no WhatsApp ou copiar, o pedido fica registrado na ficha. Quem envia é você.</p></section>`;
+  }
+  function ligarPedidoDocs(item) {
+    const campo = document.getElementById("bt-pd-link"), txt = document.getElementById("bt-pd-msg");
+    if (!campo) return;
+    const link = () => (linkOk(campo.value.trim()) ? campo.value.trim() : "");
+    campo.addEventListener("input", () => { document.getElementById("bt-pd-lembrete").hidden = !!link(); txt.value = mensagemDocs(item, link()); });
+    const registrar = () => { const l = link(); return salvar(item, (n) => { n.docs_pedido = { em: new Date().toISOString(), por: session.nome, link: l }; }, `Documentos obrigatórios solicitados${l ? " com o link de envio" : ""}`); };
+    document.getElementById("bt-pd-zap")?.addEventListener("click", () => {
+      const zap = String(item.r.cand.telefone).replace(/\D/g, "");
+      window.open(`https://wa.me/${zap.length > 11 ? zap : `55${zap}`}?text=${encodeURIComponent(txt.value)}`, "_blank", "noopener");
+      registrar();
+    });
+    document.getElementById("bt-pd-copiar").addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(txt.value); } catch { txt.select(); return; }
+      registrar();
+    });
+  }
+
   // histórico de entrevistas e testes (para consultar em futuras seleções)
   function entrevistasHtml(r) {
     const h = (r.status?.historico || []).filter((x) => ["entrevista", "teste", "aprovado", "banco"].includes(x.etapa) || /entrevista|teste prático/i.test(x.obs || ""));
@@ -483,10 +613,9 @@
           <div class="bt-grade">
             <span>WhatsApp</span><b>${esc(c.telefone)} ${zap.length >= 10 ? `<a href="https://wa.me/55${zap.replace(/^55/, "")}" target="_blank" rel="noopener">abrir conversa</a>` : ""}</b>
             ${c.email ? `<span>E-mail</span><b>${esc(c.email)}</b>` : ""}
-            ${c.cpf ? `<span>CPF</span><b>${esc(c.cpf)}</b>` : ""}
             ${c.cidade ? `<span>Cidade</span><b>${esc(c.cidade)}</b>` : ""}
             ${c.nascimento ? `<span>Nascimento</span><b>${dataBR(`${c.nascimento}T12:00:00`)}${idade(c.nascimento) ? ` (${idade(c.nascimento)} anos)` : ""}</b>` : ""}
-            <span>CNH</span><b>${esc(c.cnh || "Não consta")}</b>
+            <span>CPF</span><b>${esc(T.formatarCpf(r.verificacao?.cpf || c.cpf) || "Não consta")}</b>
             ${c.disponibilidade ? `<span>Disponibilidade</span><b>${esc(c.disponibilidade)}</b>` : ""}
             ${c.ja_trabalhou != null ? `<span>Já trabalhou aqui</span><b>${c.ja_trabalhou ? "Sim" : "Não"}</b>` : ""}
             <span>Enviado</span><b>${dataHoraBR(item.criado_em)} · ${esc(r.origem)}</b>
@@ -502,6 +631,10 @@
             <button type="button" class="btn" id="bt-refazer" title="Recalcula com as regras atuais">Refazer triagem</button>
           </div>
         </section>
+        <section><h4>Setor</h4>
+          <div class="bt-setores" role="group" aria-label="Setor">${T.SETORES.map((s) => `<button type="button" data-setor="${s}" aria-pressed="${r.setor === s}">${s}</button>`).join("")}</div>
+          ${r.setor ? "" : `<p class="footnote" style="margin:6px 0 0;">Escolha o setor deste candidato.</p>`}
+        </section>
         <section><h4>Currículo</h4>
           ${Object.keys(c.experiencias || {}).length ? `<ul class="bt-exp">${Object.entries(c.experiencias).map(([k, v]) => `<li><b>${esc(T.rotFuncao(k))}</b> · ${esc(T.EXP.find((e) => e.k === v)?.rot ?? "")}</li>`).join("")}</ul>` : ""}
           ${r.texto_cv?.trim() ? `<details class="bt-cvtexto"><summary>Texto lido do currículo (base da triagem)</summary><p class="bt-texto">${esc(r.texto_cv.trim().slice(0, 4000))}</p></details>` : `<p class="footnote">${r.arquivo?.tipo?.startsWith("image/") ? "Currículo em foto: a triagem ainda não leu o texto." : "Sem texto legível no currículo."}</p>`}
@@ -512,6 +645,8 @@
         </section>
         ${deslocamentoHtml(item)}
         ${etapaVista(item) === "eliminado" || (!r.verificacao && !["verificacao"].includes(T.etapaAtual(r))) ? "" : verificacaoHtml(item)}
+        ${entrevistaHtml(item)}
+        ${pedidoDocsHtml(item)}
         ${etapaVista(item) === "eliminado" ? "" : docsHtml(item)}
         <section class="bt-acoes"><h4>Processo seletivo</h4>
           ${r.desistencia && T.etapaAtual(r) === "desistiu" ? `<div class="bt-desist-info"><b>Desistiu em ${dataBR(`${r.desistencia.em}T12:00:00`)}</b> · etapa ${esc(T.ETAPAS[r.desistencia.etapa]?.rot ?? r.desistencia.etapa)}<br>Motivo: ${esc(r.desistencia.motivo)}${r.desistencia.obs ? `<small>${esc(r.desistencia.obs)}</small>` : ""}</div>` : ""}
@@ -535,6 +670,9 @@
     document.getElementById("bt-cv")?.addEventListener("click", () => abrirCv(item));
     document.getElementById("bt-ocr")?.addEventListener("click", () => lerFoto(item));
     modal.querySelectorAll("[data-acao]").forEach((b) => b.addEventListener("click", () => acao(item, b.dataset.acao)));
+    modal.querySelectorAll("[data-setor]").forEach((b) => b.addEventListener("click", () => { const s = b.dataset.setor === r.setor ? "" : b.dataset.setor; salvar(item, (n) => { n.setor = s; }, s ? `Setor: ${s}` : "Setor removido"); }));
+    ligarEntrevista(item);
+    ligarPedidoDocs(item);
     ligarDocs(item);
     ligarVerificacao(item);
     ligarDeslocamento(item);
@@ -707,16 +845,18 @@
     const textoObs = [k === "verificacao" ? "Verificação de CPF iniciada" : k === "libera_cpf" ? "Verificação de CPF: liberado na análise humana" : k === "reprova_cpf" ? "Verificação de CPF: reprovado na análise humana" : k === "banco" ? "Aprovado – guardado no Banco de Talentos" : k === "reativar" ? "Processo retomado após desistência" : k === "aprova_entrevista" ? "Aprovado na entrevista" : k === "reprova_entrevista" ? "Reprovado na entrevista" : k === "aprova_teste" ? "Aprovado no teste prático" : k === "reprova_teste" ? "Reprovado no teste prático" : k === "documentacao" ? "Documentação de admissão iniciada" : k === "contratado_pend" ? `Contratado com pendências: ${T.progressoDocs(item.r.docs).faltam.map((d) => d.rot).join("; ")}` : "",
       dataIso ? `agendado para ${dataHoraBR(dataIso)}` : "", obs].filter(Boolean).join(" · ");
     if (k === "contratado_pend" && rascunho.has(item.id)) { msg = "⚠ Salve a documentação antes de marcar como contratado."; return render(); }
+    const ent = rascunhoEnt.get(item.id); // entrevista digitada e ainda não salva vai junto
     await salvar(item, (n) => {
+      if (ent) porEntrevista(n, ent);
       n.status ??= { etapa: "triagem", historico: [] }; passo(n.status); n.status.historico.push({ em: agora, etapa: n.status.etapa, por: session.nome, obs: textoObs });
       // começa o checklist com o que já se sabe: teste prático aprovado e currículo recebido
       if (k === "libera_cpf" || k === "reprova_cpf") { n.verificacao = { ...(n.verificacao || {}), decisao: k === "libera_cpf" ? "liberado" : "reprovado", decisao_por: session.nome, decisao_em: agora, decisao_obs: obs }; n.verificacao.parecer = T.situacaoCpf(n.verificacao).parecer; }
       if (k === "reativar") delete n.desistencia;
       if (k === "documentacao" && !n.docs) n.docs = { itens: { teste_pratico: "conferido", ...(item.tem_cv ? { curriculo: "entregue" } : {}), cnh: "na" }, dados: {} };
-    });
+    }, "", () => { if (ent) limparRascunho(item); });
   }
 
-  async function salvar(item, mudar, obsHist) {
+  async function salvar(item, mudar, obsHist, aoSalvar) {
     const novo = structuredClone(item.r);
     mudar(novo);
     if (obsHist) { novo.status ??= { etapa: "triagem", historico: [] }; novo.status.historico.push({ em: new Date().toISOString(), etapa: novo.status.etapa, por: session.nome, obs: obsHist }); }
@@ -724,6 +864,7 @@
     try {
       const { sha } = await T.api(null, { acao: "atualizar", id: item.id, sha: item.sha, token: acesso.token, registro: await T.cifrar(novo, acesso.pub) });
       item.r = novo; item.sha = sha;
+      aoSalvar?.();
     } catch (e) {
       msg = `⚠ Não salvei a alteração de ${esc(item.r.cand.nome)}: ${esc(e.message)}`;
       if (e.status === 403) { T.sair(); acesso = null; return entrar(); }
