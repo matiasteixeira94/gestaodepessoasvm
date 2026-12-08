@@ -27,7 +27,8 @@
   // o cartaz da CA-01 já impresso usa o link sem ?ugb
   const LINK_PUBLICO = `${location.origin}/talentos.html${UGB === window.UGB_PADRAO ? "" : `?ugb=${UGB}`}`;
 
-  let acesso = null, itens = [], aberto = null, msg = "";
+  let acesso = null, itens = [], aberto = null, msg = "", avisoFicha = ""; // avisoFicha: resultado da última gravação, mostrado dentro da ficha
+  const passoDig = new Map(); // id -> { data, obs } digitados no "Próximo passo" e ainda não usados
   const rascunho = new Map(); // id -> docs em edição (checklist FORM 26), até clicar em Salvar
   const E = window.ENTREVISTA, RASC = "gp_talentos_entrevista_"; // roteiro de entrevista
   const entAberta = new Set(); // fichas em que o RH clicou em "Fazer entrevista"
@@ -346,13 +347,15 @@
   const ATIVAS = ["triagem", "liberado", "entrevista", "verificacao", "teste", "banco", "documentacao"];
   // CPF verificado há menos de 90 dias não precisa passar de novo (fichas da ordem antiga)
   const cpfEmDia = (r) => { const v = r.verificacao, s = T.situacaoCpf(v).situacao; return !!v && (s === "ok" || (s === "analise" && v.decisao === "liberado")) && Date.now() - new Date(v.atualizado_em || 0) < 90 * 864e5; };
+  const botoesEntrevista = (item) => [["aprova_entrevista", cpfEmDia(item.r) ? "✓ Aprovado na entrevista: ir para o teste prático (CPF já verificado)" : "✓ Aprovado na entrevista: ir para a verificação de CPF", "bom"], ["reprova_entrevista", `✕ Reprovado na entrevista (bloqueia ${T.MESES_BLOQUEIO} meses)`, "ruim"]];
   function acoesDe(item) {
     const e = T.etapaAtual(item.r), rs = restricao(item);
     if (rs.tipo === "eliminado" && e !== "contratado") return { bloqueio: rs.texto, botoes: [] };
-    const campoData = (rot) => `<label class="bt-campo"><span>${rot}</span><input type="datetime-local" class="select" id="bt-data" /></label>`;
+    const campoData = (rot) => `<label class="bt-campo"><span>${rot}</span><input type="datetime-local" class="select" id="bt-data" max="2099-12-31T23:59" /></label>`;
     if (e === "triagem" || e === "liberado") {
       if (rs.tipo === "bloqueado") return { bloqueio: rs.texto, botoes: [] };
-      return { extra: campoData("Data da entrevista (opcional)"), botoes: [["entrevista", "Chamar para a entrevista", "primario"]] };
+      if (rascunhoEnt.has(item.id) || entAberta.has(item.id) || (e === "triagem" && item.r.entrevista)) return { botoes: botoesEntrevista(item) };
+      return { extra: campoData("Data da entrevista (opcional)"), botoes: [["entrevista", "Avançar: chamar para a entrevista", "primario"]] };
     }
     if (e === "verificacao") {
       const sc = T.situacaoCpf(item.r.verificacao);
@@ -361,7 +364,7 @@
       return { aviso: "Registro encontrado ou consulta inconclusiva: a decisão é da análise humana (RH/gestor). Leia o parecer antes de decidir.", extra: campoData("Data do teste prático (se liberado)"),
         botoes: [["libera_cpf", "Análise humana: liberado, marcar teste prático", "bom"], ["reprova_cpf", `Análise humana: reprovado (bloqueia ${T.MESES_BLOQUEIO} meses)`, "ruim"]] };
     }
-    if (e === "entrevista") return { botoes: [["aprova_entrevista", cpfEmDia(item.r) ? "✓ Aprovado na entrevista: ir para o teste prático (CPF já verificado)" : "✓ Aprovado na entrevista: ir para a verificação de CPF", "bom"], ["reprova_entrevista", `✕ Reprovado na entrevista (bloqueia ${T.MESES_BLOQUEIO} meses)`, "ruim"]] };
+    if (e === "entrevista") return { botoes: botoesEntrevista(item) };
     if (e === "teste") return { botoes: [["aprova_teste", "✓ Aprovado no teste prático: ir para a documentação", "bom"], ["banco", "★ Aprovado, sem vaga agora: guardar no Banco de Talentos", "neutro"], ["reprova_teste", "✕ Reprovado no teste prático (sai da seleção)", "ruim"]] };
     if (e === "banco") return { aviso: "Aprovado na seleção e guardado para futuras vagas.", botoes: [["documentacao", "Chamar para a vaga: iniciar documentação (FORM 26)", "primario"]] };
     if (e === "documentacao") {
@@ -525,7 +528,7 @@
         <div id="bt-comps">${competenciasHtml(ent)}</div>
         <div class="bt-parecer"><b>Parecer de competências</b><p id="bt-ent-parecer">${esc(E.resumo(ent).texto)}</p></div>
         <label class="bt-campo" style="margin-top:10px;"><span>Resultado final</span><select class="select" name="resultado"><option value="">Escolha…</option>${E.RESULTADOS.map((x) => `<option${ent.resultado === x ? " selected" : ""}>${x}</option>`).join("")}</select></label>
-        ${T.etapaAtual(item.r) === "entrevista" ? botoesHtml(ac) : ""}
+        ${["entrevista", "triagem", "liberado"].includes(T.etapaAtual(item.r)) ? botoesHtml(ac) : ""}
         <div class="bt-docs-acoes bt-ent-salvar"><button type="submit" class="btn btn-primary">Salvar entrevista</button><span class="bt-docs-aviso" id="bt-ent-aviso"${rascunhoEnt.has(item.id) ? "" : " hidden"}>• alterações não salvas</span></div>
       </form></details></section>`;
   }
@@ -554,7 +557,7 @@
     form.addEventListener("submit", (ev) => {
       ev.preventDefault();
       const ent = mudou();
-      salvar(item, (n) => porEntrevista(n, ent), `Entrevista registrada: ${contEnt(ent)}`, () => { limparRascunho(item); entAberta.delete(item.id); msg = `Entrevista de ${esc(item.r.cand.nome)} salva.`; });
+      salvar(item, (n) => porEntrevista(n, ent), `Entrevista registrada: ${contEnt(ent)}`, () => { limparRascunho(item); entAberta.delete(item.id); msg = `✓ Entrevista de ${esc(item.r.cand.nome)} salva.${["triagem", "entrevista"].includes(T.etapaAtual(item.r)) ? " Para passar de fase, clique em <b>Aprovado na entrevista</b>." : ""}`; });
     });
   }
   function porEntrevista(n, ent) {
@@ -820,6 +823,7 @@
           <button type="button" class="bt-fechar" id="bt-fechar" aria-label="Fechar">✕</button>
         </div>
         ${ac.bloqueio || rs.outros > 0 ? `<div class="bt-alerta">${ac.bloqueio ? `⛔ ${esc(ac.bloqueio)}` : ""}${rs.outros > 0 ? `<div>⚠ Esta pessoa tem ${rs.outros} outro(s) envio(s) no banco (mesmo CPF, telefone ou e-mail).</div>` : ""}</div>` : ""}
+        ${avisoFicha ? `<div class="bt-aviso-ficha${avisoFicha.startsWith("⚠") ? " ruim" : ""}" role="status">${avisoFicha}</div>` : ""}
         <section class="bt-acoes bt-passo" style="--cor:${T.ETAPAS[etapaVista(item)]?.cor}"><h4>Próximo passo · ${esc(T.ETAPAS[etapaVista(item)]?.rot)}</h4>
           ${ac.aviso ? `<p class="bt-aviso">${esc(ac.aviso)}</p>` : ""}
           ${ac.botoes.length ? `${ac.extra ?? ""}<label class="bt-campo"><span>Observação (opcional)</span><textarea class="select" id="bt-obs" rows="2"></textarea></label>
@@ -876,7 +880,7 @@
         <section><button type="button" class="bt-excluir" id="bt-excluir">Excluir candidato e currículo (LGPD)</button></section>
       </aside>`;
     if (rolagem) modal.querySelector(".bt-ficha").scrollTop = rolagem;
-    const fechar = () => { aberto = null; entAberta.delete(id); modal.innerHTML = ""; document.removeEventListener("keydown", tecla); };
+    const fechar = () => { aberto = null; entAberta.delete(id); passoDig.delete(id); modal.innerHTML = ""; document.removeEventListener("keydown", tecla); };
     const tecla = (e) => { if (e.key === "Escape") fechar(); };
     document.addEventListener("keydown", tecla);
     document.getElementById("bt-fechar").onclick = fechar;
@@ -885,6 +889,8 @@
     document.getElementById("bt-refazer").onclick = () => salvar(item, (n) => { n.triagem = T.triar(n.cand, n.texto_cv); }, "Triagem refeita");
     document.getElementById("bt-cv")?.addEventListener("click", () => abrirCv(item));
     document.getElementById("bt-ocr")?.addEventListener("click", () => lerFoto(item));
+    avisoFicha = "";
+    ["data", "obs"].forEach((k) => { const el = document.getElementById(`bt-${k}`); if (!el) return; el.value = passoDig.get(id)?.[k] ?? ""; el.addEventListener("input", () => passoDig.set(id, { ...passoDig.get(id), [k]: el.value })); });
     modal.querySelectorAll("[data-acao]").forEach((b) => b.addEventListener("click", () => acao(item, b.dataset.acao)));
     modal.querySelectorAll("[data-setor]").forEach((b) => b.addEventListener("click", () => { const s = b.dataset.setor === r.setor ? "" : b.dataset.setor; salvar(item, (n) => { n.setor = s; }, s ? `Setor: ${s}` : "Setor removido"); }));
     document.getElementById("bt-ugb").onchange = (e) => { const de = ugbDe(item), para = e.target.value; salvar(item, (n) => { n.ugb = para; }, `Obra: ${de} → ${para}`, () => { aberto = null; msg = `${esc(c.nome)} foi para a obra ${esc(para)}.`; }); };
@@ -1042,7 +1048,8 @@
 
   async function acao(item, k) {
     const obs = document.getElementById("bt-obs")?.value.trim() || "";
-    const data = document.getElementById("bt-data")?.value || "";
+    const campo = document.getElementById("bt-data"), data = campo?.value || "";
+    if (campo && !campo.validity.valid) { campo.setCustomValidity("Complete o dia, o mês, o ano e o horário, ou deixe tudo em branco."); campo.reportValidity(); campo.setCustomValidity(""); return; }
     const dataIso = data ? new Date(data).toISOString() : null;
     const agora = new Date().toISOString();
     const passo = {
@@ -1052,7 +1059,7 @@
       reprova_cpf: (s) => { s.etapa = "bloqueado"; s.motivo_bloqueio = "cpf"; s.bloqueado_ate = T.somaMeses(agora, T.MESES_BLOQUEIO); },
       banco: (s) => { s.etapa = "banco"; },
       reativar: (s) => { s.etapa = item.r.desistencia?.etapa || "triagem"; },
-      aprova_entrevista: (s) => { s.entrevista_ok = true; s.etapa = cpfEmDia(item.r) ? "teste" : "verificacao"; },
+      aprova_entrevista: (s) => { s.entrevista_ok = true; delete s.bloqueado_ate; delete s.motivo_bloqueio; s.etapa = cpfEmDia(item.r) ? "teste" : "verificacao"; },
       reprova_entrevista: (s) => { s.etapa = "bloqueado"; s.motivo_bloqueio = "entrevista"; s.bloqueado_ate = T.somaMeses(agora, T.MESES_BLOQUEIO); },
       aprova_teste: (s) => { s.etapa = "documentacao"; },
       reprova_teste: (s) => { s.etapa = "eliminado"; },
@@ -1071,10 +1078,21 @@
       if (k === "libera_cpf" || k === "reprova_cpf") { n.verificacao = { ...(n.verificacao || {}), decisao: k === "libera_cpf" ? "liberado" : "reprovado", decisao_por: session.nome, decisao_em: agora, decisao_obs: obs }; n.verificacao.parecer = T.situacaoCpf(n.verificacao).parecer; }
       if (k === "reativar") delete n.desistencia;
       if (k === "documentacao" || k === "aprova_teste") n.docs = { dados: {}, ...n.docs, itens: { teste_pratico: "conferido", ...(item.tem_cv ? { curriculo: "entregue" } : {}), cnh: "na", ...n.docs?.itens } };
-    }, "", () => { if (ent) limparRascunho(item); entAberta.delete(item.id); });
+    }, "", () => { if (ent) limparRascunho(item); entAberta.delete(item.id); passoDig.delete(item.id); msg = `✓ ${esc(item.r.cand.nome)} agora está em <b>${esc(T.ETAPAS[etapaVista(item)]?.rot)}</b>.`; }, true);
   }
 
-  async function salvar(item, mudar, obsHist, aoSalvar) {
+  // versão gravada agora no servidor (outra aba ou outra pessoa salvou depois que esta tela abriu)
+  async function maisNova(item) {
+    let apos = "";
+    do {
+      const p = await T.api({ o: "lista", apos }), b = p.itens.find((x) => x.id === item.id);
+      if (b) { const r = await T.decifrar(b, acesso.priv); r.triagem ??= item.r.triagem; item.r = r; item.sha = b.sha; return true; }
+      apos = p.proximo;
+    } while (apos);
+    return false;
+  }
+  // repetir: mudança de etapa pode ser refeita sozinha sobre a versão mais nova
+  async function salvar(item, mudar, obsHist, aoSalvar, repetir = false) {
     const novo = structuredClone(item.r);
     mudar(novo);
     if (obsHist) { novo.status ??= { etapa: "triagem", historico: [] }; novo.status.historico.push({ em: new Date().toISOString(), etapa: novo.status.etapa, por: session.nome, obs: obsHist }); }
@@ -1085,8 +1103,15 @@
       aoSalvar?.();
     } catch (e) {
       msg = `⚠ Não salvei a alteração de ${esc(item.r.cand.nome)}: ${esc(e.message)}`;
+      if (e.status === 409) {
+        const etapa = T.etapaAtual(item.r);
+        const achou = await maisNova(item).catch(() => false);
+        if (achou && repetir && T.etapaAtual(item.r) === etapa) return salvar(item, mudar, obsHist, aoSalvar);
+        if (achou) msg = `⚠ A ficha de ${esc(item.r.cand.nome)} tinha sido alterada em outra tela. Já atualizei aqui: confira e clique de novo.`;
+      }
       if (e.status === 403) { T.sair(); acesso = null; return entrar(); }
     }
+    if (aberto) avisoFicha = msg;
     render();
   }
 

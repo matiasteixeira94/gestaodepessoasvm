@@ -1592,3 +1592,5 @@ table.data.bt-tab { min-width: 760px; }
 .bt-botoes-fim { margin: 12px 0 4px; }
 .bt-esc { display: flex; justify-content: space-between; align-items: center; gap: 10px; text-align: left; flex-shrink: 0; }
 .bt-esc small { color: var(--text-muted, #8A6A5A); font-weight: 400; }
+.bt-aviso-ficha { padding: 11px 14px; border-radius: 10px; font-size: 14px; background: #E3F4E9; color: #17613A; border: 1px solid #9BD3B0; }
+.bt-aviso-ficha.ruim { background: #FBE6E6; color: #9B2226; border-color: #E9A9A9; }
