@@ -137,5 +137,114 @@ window.ENTREVISTA = (() => {
         : [`${dadas.length} de ${CULTURA.length} competências avaliadas, média ${media.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} de 4.`, fortes && `Demonstrou: ${fortes}.`, fracos && `A desenvolver: ${fracos}.`].filter(Boolean).join(" "),
     };
   }
-  return { ROTEIRO, PERGUNTAS, RESULTADOS, NOTAS, SINAIS, analisar, resumo };
+  // ---------- leitura do FORM 124 preenchido no computador (pedido de 08/12) ----------
+  // Texto de cada pergunta como está no FORM 124/02, na ordem de PERGUNTAS. A
+  // resposta é o que aparece entre uma pergunta e a próxima.
+  const FORM = [
+    "Quem indicou a vaga no Grupo VM?",
+    "Já trabalhou no Grupo VM anteriormente (é ex colaborador)? Se sim, qual UGB, quando saiu e qual o motivo do desligamento?",
+    "Já participou de algum processo seletivo no Grupo VM anteriormente? Há quanto tempo? Em qual UGB? Para qual função? Participou de quais etapas da seleção?",
+    "Onde você mora? (é natural de qual cidade? Já morou ou pensa em morar em outro lugar)",
+    "Se você fosse chamado para trabalhar aqui, como seria o seu deslocamento? Quanto tempo gasta em média?  (verificar se é perto, se tem transporte próprio)",
+    "Qual seu estado civil (solteiro, vive maritalmente, casado, separado)?",
+    "Com quem você mora? Quantas pessoas moram na sua casa? (Se mora com filhos, conjugê, pais, quantas pessoas moram na casa, quantos filhos tem, se moram com ele, gênero e idade dos filhos)",
+    "Como descreveria o seu relacionamento com sua família?",
+    "O que você mais gosta de fazer no seu tempo livre?",
+    "Quando você sai aos finais de semana para tomar uma cerveja com os amigos, geralmente sua esposa ou mãe(se solteiro) se incomoda? Ou ela acompanha você?",
+    "Quantos anos você tinha quando experimentou bebida alcoólica?",
+    "Me conta sobre alguma vez que bebeu e acabou passando do limite? O que aconteceu?",
+    "Caso não beba, parou faz quanto tempo e por qual motivo?",
+    "Você estudou até que série? Pensa em voltar a estudar? Tem comprovação da escolaridade?",
+    "Tudo mundo erra na vida, me fala uma situação que você sentiu que errou? Como reagiu após o erro?",
+    "Me fala uma qualidade sua? Algo que você se orgulha?",
+    "Agora me fala um ponto que você acha que pode melhorar? Porque precisa melhora?",
+    "Me fala um pouco dos seus trabalhos anteriores (Perguntar sobre o que fazia nas antigas empresas, como eram as lideranças, quais atividades mais gostava de fazer e quais não gostava de fazer e porque)",
+    "Há quantos anos trabalha na área?",
+    "Pra você, quais são as vantagens e desvantagens de trabalhar com metas  (sempre perguntar o porquê)?",
+    "Já trabalhou com metas e prazos definidos, o que você acha de trabalhar dessa forma?",
+    "Pra você, quais são as vantagens e desvantagens de trabalhar em um grupo? (sempre perguntar o porquê)",
+    "Para você, uma empresa para ser um lugar bom de se trabalhar, o que  precisa ser ou ter?",
+    "Está trabalhando, fazendo algum \"bico\" no momento?",
+    "Já se machucou alguma vez trabalhando? Já passou por alguma cirurgia? Quando foi a última vez que passou no médico e por qual motivo? Toma alguma medicação de uso contínuo?",
+    "Geralmente quando você está trabalhando por conta, faz uso de algum EPI? Quais os EPI´s e EPC´s que não podem faltar?(Reforçar que a empresa acha muito importante todos)",
+    "Quais os seus planos/ metas para os próximos 5 anos?",
+    "Tem toda a documentação para trabalhar com carteira assinada? (mencionar documentação necessária)",
+    "Porque você gostaria de trabalhar aqui na empresa? O que você irá agregar vindo trabalhar nessa empresa?"
+  ];
+  const MARCOS = [["nascimento", "Data de nascimento (para consulta)"], ["cpf", "CPF (para consulta)"], ["telefone", "Telefone"], ...FORM.map((q, i) => [PERGUNTAS[i].id, q])];
+  const palavras = (t) => [...t.matchAll(/[\p{L}\p{N}]+/gu)].map((m) => ({ p: normal(m[0]), i: m.index, f: m.index + m[0].length }));
+  function lerRespostas(texto) {
+    const t = palavras(texto), achados = [];
+    let cursor = 0;
+    for (const [id, pergunta] of MARCOS) {
+      const q = palavras(pergunta).map((x) => x.p), ini = Math.min(4, q.length);
+      for (let s = cursor; s <= t.length - ini; s++) {
+        if (!q.slice(0, ini).every((p, k) => t[s + k].p === p)) continue;
+        // acompanha a pergunta palavra por palavra, tolerando pequenas diferenças
+        let pos = s + ini, certas = ini, erros = 0;
+        for (const p of q.slice(ini)) {
+          const k = [0, 1, 2].find((n) => t[pos + n]?.p === p);
+          if (k === undefined) { if (++erros > 3) break; } else { pos += k + 1; certas++; erros = 0; }
+        }
+        if (certas / q.length < 0.6) continue;
+        achados.push({ id, de: t[s].i, ate: t[pos - 1].f }); cursor = pos;
+        break;
+      }
+    }
+    const fim = texto.search(/FORM\.?\s*124\s*\/\s*\d+\s*$/i), res = {};
+    achados.forEach((a, n) => {
+      const r = texto.slice(a.ate, achados[n + 1]?.de ?? (fim > a.ate ? fim : undefined)).replace(/^[\s:;?).,"”–-]+/, "").replace(/\s+/g, " ").trim();
+      if (r) res[a.id] = r.slice(0, 1500);
+    });
+    return { perguntas: achados.length, res };
+  }
+  // .xlsx/.xlsm/.docx são zip: lê só as partes de texto, sem biblioteca
+  async function abrirZip(buf) {
+    const v = new DataView(buf), u = new Uint8Array(buf), arq = {};
+    let e = buf.byteLength - 22;
+    while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
+    if (e < 0) throw new Error("Arquivo inválido ou protegido por senha.");
+    for (let n = v.getUint16(e + 10, true), p = v.getUint32(e + 16, true); n--;) {
+      const tam = v.getUint16(p + 28, true), nome = new TextDecoder().decode(u.subarray(p + 46, p + 46 + tam));
+      arq[nome] = { metodo: v.getUint16(p + 10, true), comp: v.getUint32(p + 20, true), pos: v.getUint32(p + 42, true) };
+      p += 46 + tam + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
+    }
+    const xml = async (nome) => {
+      const a = arq[nome];
+      if (!a) return null;
+      const de = a.pos + 30 + v.getUint16(a.pos + 26, true) + v.getUint16(a.pos + 28, true), dados = u.subarray(de, de + a.comp);
+      const txt = a.metodo ? await new Response(new Blob([dados]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text() : new TextDecoder().decode(dados);
+      return new DOMParser().parseFromString(txt, "application/xml");
+    };
+    return { nomes: Object.keys(arq), xml };
+  }
+  const tags = (no, nome) => [...no.getElementsByTagNameNS("*", nome)];
+  async function textosDoArquivo(file, lerPdf) {
+    if (/\.txt$/i.test(file.name)) return [await file.text()];
+    if (/\.pdf$/i.test(file.name)) return [await lerPdf(file)];
+    if (/\.docx$/i.test(file.name)) {
+      const doc = await (await abrirZip(await file.arrayBuffer())).xml("word/document.xml");
+      if (!doc) throw new Error("Não consegui ler este Word.");
+      return [tags(doc, "p").map((p) => tags(p, "t").map((x) => x.textContent).join("")).join("\n")];
+    }
+    if (/\.xls[xm]$/i.test(file.name)) {
+      const z = await abrirZip(await file.arrayBuffer()), ss = await z.xml("xl/sharedStrings.xml");
+      const fala = (no) => tags(no, "t").filter((x) => x.parentNode.localName !== "rPh").map((x) => x.textContent).join("");
+      const comuns = ss ? tags(ss, "si").map(fala) : [];
+      return Promise.all(z.nomes.filter((n) => /^xl\/worksheets\/[^/]+\.xml$/.test(n)).map(async (n) => tags(await z.xml(n), "row").map((l) => tags(l, "c").map((c) => {
+        const val = tags(c, "v")[0]?.textContent ?? "";
+        return c.getAttribute("t") === "s" ? comuns[val] ?? "" : c.getAttribute("t") === "inlineStr" ? fala(c) : val;
+      }).join(" ")).join("\n")));
+    }
+    throw new Error("Use o FORM 124 em Excel (.xlsx ou .xlsm), Word (.docx) ou PDF digitado. Letra de mão e foto o sistema não lê.");
+  }
+  async function lerFormulario(file, lerPdf) {
+    const lidos = (await textosDoArquivo(file, lerPdf)).map(lerRespostas).sort((a, b) => b.perguntas - a.perguntas)[0];
+    if (!lidos || lidos.perguntas < 5) throw new Error("Não achei as perguntas do FORM 124 neste arquivo. Se for papel escaneado ou escrito à mão, o sistema não consegue ler.");
+    const { nascimento, cpf, telefone, ...respostas } = lidos.res;
+    const d = nascimento?.match(/(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/), iso = d ? `${d[3]}-${d[2].padStart(2, "0")}-${d[1].padStart(2, "0")}`
+      : /^\d{4,5}$/.test(nascimento ?? "") ? new Date(Date.UTC(1899, 11, 30) + nascimento * 864e5).toISOString().slice(0, 10) : "";
+    return { nascimento: iso, cpf: (cpf ?? "").replace(/\D/g, "").slice(0, 11), telefone: (telefone ?? "").slice(0, 20), respostas };
+  }
+  return { lerFormulario, ROTEIRO, PERGUNTAS, RESULTADOS, NOTAS, SINAIS, analisar, resumo };
 })();

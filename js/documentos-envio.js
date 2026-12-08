@@ -23,14 +23,14 @@
 
   // só os obrigatórios (pedido de 08/12)
   const docs = T.DOCS_CANDIDATO.filter((d) => d.obrig);
-  const sempre = docs.filter((d) => !d.cond), casos = docs.filter((d) => d.cond);
+  const sempre = docs.filter((d) => !d.cond), homens = docs.filter((d) => d.homens), casos = docs.filter((d) => d.cond && !d.homens);
   const situacao = (n) => (n ? `✓ ${n} arquivo${n > 1 ? "s" : ""} ${previa ? "lido" : "enviado"}${n > 1 ? "s" : ""}${previa ? " (teste, não gravou)" : ""}` : "");
   const linha = (d) => `<div class="doc${enviados[d.id] ? " ok" : ""}" data-doc="${d.id}">
       <div><b>${esc(d.rot.replace(/ \(cópia\)/, ""))}</b>${d.cond || d.obs ? `<small>${esc([d.cond, d.obs].filter(Boolean).join(" "))}</small>` : ""}<span class="sit" role="status">${situacao(enviados[d.id])}</span></div>
       <label class="botao"><input type="file" accept="application/pdf,image/*" multiple><span>${enviados[d.id] ? "Enviar mais" : "Enviar"}</span></label></div>`;
   main.innerHTML = `${previa ? `<div class="bloco teste"><b>PÁGINA DE TESTE · nada é gravado</b><br>Os botões funcionam, mas o arquivo não chega ao RH. Para enviar de verdade, gere o link do candidato na ficha dele.</div>` : ""}
     <div class="bloco">${nome ? `<p class="dono">Documentos de <b>${esc(nome)}</b><small>Não é você? Não envie nada e avise a equipe da Viana &amp; Moura.</small></p>` : ""}<p class="progresso" id="prog"></p><p class="dica">Toque em <b>Enviar</b> e tire uma foto ou escolha o arquivo. Se tiver frente e verso, mande as duas fotos. Pode parar e continuar depois pelo mesmo link.</p></div>
-    <div class="bloco"><h2><span class="n">1</span>Obrigatórios</h2>${sempre.map(linha).join("")}</div>
+    <div class="bloco"><h2><span class="n">1</span>Obrigatórios</h2>${[...sempre, ...homens].map(linha).join("")}</div>
     <div class="bloco"><h2><span class="n">2</span>Só se for o seu caso</h2>${casos.map(linha).join("")}</div>
     <form class="bloco" id="emerg" novalidate><h2><span class="n">3</span>Contato de emergência</h2>
       <p class="dica" style="margin:0 0 12px;">Para quem devemos ligar se acontecer alguma coisa?</p>
@@ -43,7 +43,7 @@
 
   const progresso = () => {
     const ok = sempre.filter((d) => enviados[d.id]).length + (enviados.emergencia ? 1 : 0), total = sempre.length + 1;
-    document.getElementById("prog").innerHTML = ok === total ? "<b>✓ Tudo certo!</b> Você enviou todos os obrigatórios. Veja se algum item da parte 2 é o seu caso." : `<b>${ok} de ${total}</b> obrigatórios enviados`;
+    document.getElementById("prog").innerHTML = ok === total ? `<b>✓ Quase pronto!</b> ${homens.some((d) => !enviados[d.id]) ? "Se você é homem, falta a carteira de reservista. " : ""}Veja se algum item da parte 2 é o seu caso.` : `<b>${ok} de ${total}</b> obrigatórios enviados`;
   };
   progresso();
 

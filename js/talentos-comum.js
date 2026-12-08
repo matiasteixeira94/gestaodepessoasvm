@@ -227,6 +227,9 @@ window.TALENTOS = (() => {
   function idadeDe(n) { if (!n) return null; const d = new Date(`${n}T12:00:00`), h = new Date(); if (isNaN(d)) return null; let a = h.getFullYear() - d.getFullYear(); if (h < new Date(h.getFullYear(), d.getMonth(), d.getDate())) a--; return a > 10 && a < 90 ? a : null; }
 
   // Setor (pedido de 08/12): quem classifica é o RH, na ficha.
+  // mão de obra direta (executa a obra) ou indireta (apoio); o RH pode trocar na ficha
+  const INDIRETAS = ["servicos_gerais", "aux_suprimentos", "jovem_aprendiz"], VINCULOS = ["Direto", "Indireto"];
+  const vinculoDaFuncao = (k) => (INDIRETAS.includes(k) ? "Indireto" : "Direto");
   const SETORES = ["INFRA", "UDE", "PRODUÇÃO", "GESTÃO"];
 
   // ---------- status do processo seletivo ----------
@@ -271,8 +274,8 @@ window.TALENTOS = (() => {
   }
   const formatarCpf = (v) => { const d = String(v ?? "").replace(/\D/g, ""); return d.length === 11 ? `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}` : String(v ?? ""); };
   const FONTES_CPF = [
-    { id: "tjpe", rot: "TJPE · certidão de distribuição (ações criminais)", url: "https://www.tjpe.jus.br/", obrig: true, dica: "Portal do TJPE → Certidões. Pesquise pelo CPF e nome." },
-    { id: "bnmp", rot: "CNJ · BNMP (mandados de prisão)", url: "https://portalbnmp.cnj.jus.br/", dica: "Banco Nacional de Medidas Penais e Prisões." },
+    { id: "tjpe", rot: "TJPE · certidão de distribuição (ações criminais)", url: "https://certidoesunificadas.app.tjpe.jus.br/", obrig: true, dica: "No menu: Certidões Criminais → Pessoa Física." },
+    { id: "bnmp", rot: "CNJ · BNMP (mandados de prisão)", url: "https://portalbnmp.cnj.jus.br/", dica: "Banco Nacional de Medidas Penais e Prisões. Marque \"Não sou um robô\" para pesquisar." },
   ];
   const RESULTADOS_CPF = {
     "": { rot: "Não consultado", cor: "#A89F99" },
@@ -315,7 +318,7 @@ window.TALENTOS = (() => {
     { id: "foto", rot: "1 foto 3x4", obrig: true },
     { id: "titulo", rot: "Título de eleitor (cópia)" },
     { id: "ctps", rot: "Carteira de trabalho", obrig: true, obs: "CTPS digital: comprovante com o CPF. Comprovação de experiências anteriores." },
-    { id: "reservista", rot: "Carteira de reservista (cópia)", obrig: true, cond: "Só homens maiores de idade." },
+    { id: "reservista", rot: "Carteira de reservista (cópia)", obrig: true, homens: true, cond: "Obrigatório para homens." },
     { id: "banco", rot: "Comprovante de conta bancária (poupança ou corrente)", obrig: true },
     { id: "pis", rot: "Comprovante do PIS (cópia)", cond: "Exceto primeiro emprego sem PIS." },
     { id: "residencia", rot: "Comprovante de residência (cópia)", obrig: true, obs: "Exceto CELPE. De preferência no nome do colaborador." },
@@ -371,7 +374,7 @@ window.TALENTOS = (() => {
   ].filter(Boolean);
 
   return { api, chave, publica, cifrar, decifrar, cifrarNome, decifrarNome, abrir, sair, lerArquivo, MAX_ARQUIVO, FUNCOES, EXP, CURSOS, triar, dadosDoCv, rotFuncao, idadeDe,
-    SETORES, FASES, MOTIVOS_DESISTENCIA, cpfValido, formatarCpf, FONTES_CPF, RESULTADOS_CPF, situacaoCpf,
+    SETORES, VINCULOS, vinculoDaFuncao, FASES, MOTIVOS_DESISTENCIA, cpfValido, formatarCpf, FONTES_CPF, RESULTADOS_CPF, situacaoCpf,
     DOCS_CANDIDATO, DOCS_EMPRESA, DOC_STATUS, progressoDocs, emergenciaOk, PARENTESCOS,
     ETAPAS, MESES_BLOQUEIO, somaMeses, etapaAtual, chavesPessoa, semAcento, b64, d64 };
 })();

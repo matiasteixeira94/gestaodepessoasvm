@@ -1594,3 +1594,10 @@ table.data.bt-tab { min-width: 760px; }
 .bt-esc small { color: var(--text-muted, #8A6A5A); font-weight: 400; }
 .bt-aviso-ficha { padding: 11px 14px; border-radius: 10px; font-size: 14px; background: #E3F4E9; color: #17613A; border: 1px solid #9BD3B0; }
 .bt-aviso-ficha.ruim { background: #FBE6E6; color: #9B2226; border-color: #E9A9A9; }
+.bt-vinc-direto { color: #1F6F4A; }
+.bt-vinc-indireto { color: #3A5FA8; }
+.bt-ent-arq { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px; }
+.bt-ent-arq label { cursor: pointer; }
+.bt-ent-arq label:focus-within { outline: 2px solid var(--accent); }
+.bt-conv-det { margin-bottom: 10px; }
+.bt-conv-det summary { cursor: pointer; font-weight: 700; font-size: 13.5px; margin-bottom: 8px; }
