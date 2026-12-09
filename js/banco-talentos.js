@@ -203,6 +203,11 @@
 
   // ---------- painel gerencial (pedido de 04/12: itens 1, 5 e 8) ----------
   const passouEntrevista = (x) => x.r.status?.entrevista_ok || (x.r.status?.historico || []).some((h) => h.etapa === "teste" || (h.etapa === "bloqueado" && x.r.status?.motivo_bloqueio !== "cpf" && /entrevista/i.test(h.obs || "")));
+  // contratados de um mês agrupados por setor (pedido de 09/12)
+  function setoresDe(gente) {
+    const g = {}; gente.forEach((x) => { const s = x.r.setor || "Sem setor"; (g[s] ??= []).push(x); });
+    return `<ul class="bt-mes-setores">${Object.entries(g).sort((a, b) => b[1].length - a[1].length).map(([s, xs]) => `<li><b>${esc(s)}</b> <span class="n">${xs.length}</span><small>${xs.map((x) => `${esc(x.r.cand.nome)} · ${esc(T.rotFuncao(funcaoDe(x.r)))}`).join("; ")}</small></li>`).join("")}</ul>`;
+  }
   const contratadoEm = (x) => (x.r.status?.historico || []).filter((h) => h.etapa === "contratado").at(-1)?.em;
   function painelHtml(base) {
     const n = base.length, pct = (q) => (n ? `${((q / n) * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%` : "—");
@@ -219,8 +224,8 @@
       ["Bloqueados / eliminados", conta(["bloqueado", "eliminado"]), T.ETAPAS.bloqueado.cor, "bloqueado"],
     ];
     // contratações por mês: últimos 12 meses (data em que foi marcado contratado)
-    const hoje = new Date(), meses = Array.from({ length: 12 }, (_, i) => { const d = new Date(hoje.getFullYear(), hoje.getMonth() - 11 + i, 1); return { k: `${d.getFullYear()}-${d.getMonth()}`, rot: d.toLocaleDateString("pt-BR", { month: "short" }).replace(".", ""), ano: d.getFullYear(), q: 0 }; });
-    base.forEach((x) => { const em = contratadoEm(x); if (!em || etapaVista(x) !== "contratado") return; const d = new Date(em), m = meses.find((mm) => mm.k === `${d.getFullYear()}-${d.getMonth()}`); if (m) m.q++; });
+    const hoje = new Date(), meses = Array.from({ length: 12 }, (_, i) => { const d = new Date(hoje.getFullYear(), hoje.getMonth() - 11 + i, 1); return { k: `${d.getFullYear()}-${d.getMonth()}`, rot: d.toLocaleDateString("pt-BR", { month: "short" }).replace(".", ""), ano: d.getFullYear(), q: 0, gente: [] }; });
+    base.forEach((x) => { const em = contratadoEm(x); if (!em || etapaVista(x) !== "contratado") return; const d = new Date(em), m = meses.find((mm) => mm.k === `${d.getFullYear()}-${d.getMonth()}`); if (m) { m.q++; m.gente.push(x); } });
     const maxM = Math.max(1, ...meses.map((m) => m.q));
     const motivos = {}; base.filter((x) => etapaVista(x) === "desistiu").forEach((x) => { const m = x.r.desistencia?.motivo || "Sem motivo"; motivos[m] = (motivos[m] || 0) + 1; });
     const etapasDesist = {}; base.filter((x) => etapaVista(x) === "desistiu").forEach((x) => { const e = x.r.desistencia?.etapa; if (e) etapasDesist[e] = (etapasDesist[e] || 0) + 1; });
@@ -241,7 +246,8 @@
         </div>
         <div>
           <div class="bt-painel-tit">Contratações por mês <small>(últimos 12 meses)</small></div>
-          <div class="bt-meses">${meses.map((m) => `<div class="bt-mes" title="${m.rot}/${m.ano}: ${m.q} contratação(ões)"><b>${m.q || ""}</b><i style="height:${(m.q / maxM) * 100}%"></i><span>${m.rot}</span></div>`).join("")}</div>
+          <div class="bt-meses">${meses.map((m, i) => `<button type="button" class="bt-mes"${m.q ? ` data-mes="${i}" aria-expanded="false"` : " disabled"} title="${m.rot}/${m.ano}: ${m.q} contratação(ões)${m.q ? " · clique para ver os setores" : ""}"><b>${m.q || ""}</b><i style="height:${(m.q / maxM) * 100}%"></i><span>${m.rot}</span></button>`).join("")}</div>
+          ${meses.map((m, i) => m.q ? `<div class="bt-mes-det" data-mes-det="${i}" hidden><div class="bt-mes-det-tit">${m.rot}/${m.ano}: ${m.q} contratação(ões) por setor</div>${setoresDe(m.gente)}</div>` : "").join("")}
           <div class="bt-painel-tit" style="margin-top:14px;">Desistências <small>${desist} no total · ${pct(desist)} dos inscritos</small></div>
           ${desist ? `<div class="bt-desist-motivos">${Object.entries(motivos).sort((a, b) => b[1] - a[1]).map(([m, q]) => `<span><b>${q}</b> ${esc(m)}</span>`).join("")}</div>
             <p class="footnote" style="margin:6px 0 0;">Etapa em que desistiram: ${Object.entries(etapasDesist).sort((a, b) => b[1] - a[1]).map(([e, q]) => `${esc(T.ETAPAS[e]?.rot ?? e)} (${q})`).join(" · ") || "—"}</p>`
@@ -317,7 +323,7 @@
         ${lista.length ? `<div class="table-wrap"><table class="data bt-tab"><thead><tr><th>Candidato</th><th>Função (triagem)</th><th>Contato</th><th>Enviado</th><th>Status</th></tr></thead><tbody>
           ${lista.map((x) => { const r = x.r, rs = restricao(x), a = aderencia(r), id_ = idade(r.cand.nascimento), dl = r.deslocamento; return `
           <tr class="bt-linha" data-id="${x.id}" tabindex="0">
-            <td><span class="bt-avatar">${esc(r.cand.nome.split(" ").filter((p) => p.length > 2).slice(0, 2).map((p) => p[0]).join(""))}</span><div class="bt-nome"><b>${esc(r.cand.nome)}</b>${rs.outros > 0 ? ` <span class="bt-dup" title="Mesma pessoa em outro envio">⚠ ${rs.outros + 1} envios</span>` : ""}${dl?.outra_cidade ? ` <span class="bt-inter" title="Intermunicipal">${esc(dl.cidade || "outra cidade")}${dl.valor ? ` · ${dinheiro(dl.valor)}` : ""}</span>` : ""}<small>${[r.cand.cidade, id_ ? `${id_} anos` : "", r.cand.cnh ? `CNH ${r.cand.cnh}` : "", r.arquivo?.tipo === "application/pdf" ? "currículo em PDF" : r.arquivo ? "currículo em foto" : ""].filter(Boolean).map(esc).join(" · ")}</small></div></td>
+            <td><span class="bt-avatar">${esc(r.cand.nome.split(" ").filter((p) => p.length > 2).slice(0, 2).map((p) => p[0]).join(""))}</span><div class="bt-nome"><b>${esc(r.cand.nome)}</b>${rs.outros > 0 ? ` <span class="bt-dup" title="Mesma pessoa em outro envio">⚠ ${rs.outros + 1} envios</span>` : ""}${dl?.outra_cidade ? ` <span class="bt-inter" title="Intermunicipal">${esc(dl.cidade || "outra cidade")}${dl.valor ? ` · ${dinheiro(passagemMes(dl))}/mês` : ""}</span>` : ""}<small>${[r.cand.cidade, id_ ? `${id_} anos` : "", r.cand.cnh ? `CNH ${r.cand.cnh}` : "", r.arquivo?.tipo === "application/pdf" ? "currículo em PDF" : r.arquivo ? "currículo em foto" : ""].filter(Boolean).map(esc).join(" · ")}</small></div></td>
             <td>${chipVinculo(r)}${r.setor ? `<span class="bt-setor">${esc(r.setor)}</span> ` : ""}<b>${esc(T.rotFuncao(funcaoDe(r)))}</b>${r.funcao_definida ? ` <small class="bt-tag">definida pelo RH</small>` : ""}<div class="bt-ader"><i style="width:${a}%; background:${a >= 60 ? "#2E9E5B" : a >= 35 ? "#E8B33A" : "#D64545"}"></i></div><small>${r.triagem?.sem_texto ? "foto: ler o texto na ficha" : `${a}% de aderência`}${r.cand.funcao_desejada && r.cand.funcao_desejada !== funcaoDe(r) ? ` · quer ${esc(T.rotFuncao(r.cand.funcao_desejada).toLowerCase())}` : ""}</small></td>
             <td>${esc(r.cand.telefone)}<small>${esc(r.origem)}</small></td>
             <td>${dataBR(x.criado_em)}</td>
@@ -350,6 +356,12 @@
       render();
     }));
     content.querySelectorAll("[data-fase]").forEach((b) => b.addEventListener("click", () => { st.fase = b.dataset.fase; st.etapa = ""; render(); }));
+    content.querySelectorAll("[data-mes]").forEach((b) => b.addEventListener("click", () => {
+      const abrir = b.getAttribute("aria-expanded") !== "true";
+      content.querySelectorAll("[data-mes]").forEach((o) => o.setAttribute("aria-expanded", "false"));
+      content.querySelectorAll("[data-mes-det]").forEach((d) => { d.hidden = !abrir || d.dataset.mesDet !== b.dataset.mes; });
+      if (abrir) b.setAttribute("aria-expanded", "true");
+    }));
     content.querySelectorAll("[data-etapa-painel]").forEach((tr) => tr.addEventListener("click", () => { st.etapa = tr.dataset.etapaPainel; st.fase = ""; render(); document.getElementById("bt-lista")?.scrollIntoView({ behavior: "smooth" }); }));
     document.getElementById("bt-banco").addEventListener("click", () => { st.etapa = st.etapa === "banco" ? "" : "banco"; st.fase = ""; render(); if (st.etapa) document.getElementById("bt-lista")?.scrollIntoView({ behavior: "smooth" }); });
     document.getElementById("bt-recarregar").addEventListener("click", () => { recebidos.clear(); carregar(); });
@@ -445,6 +457,7 @@
     if (e === "banco") return { aviso: "Aprovado na seleção e guardado para futuras vagas.", botoes: [["documentacao", "Chamar para a vaga: iniciar documentação (FORM 26)", "primario"]] };
     if (e === "documentacao") {
       const pr = T.progressoDocs(rascunho.get(item.id) ?? item.r.docs);
+      if (!exameOk(item)) return { aviso: "Exame admissional pendente: a contratação fica bloqueada até o exame ser marcado como Entregue ou Conferido no checklist (FORM 26).", botoes: [["banco", "Vaga não abriu: voltar para o Banco de Talentos", "neutro"]] };
       return { botoes: [pr.completo ? ["contratado", "✓ Documentação completa: marcar como contratado", "bom"] : ["contratado_pend", `Marcar como contratado mesmo com ${pr.faltam.length} pendência(s)`, "ruim"], ["banco", "Vaga não abriu: voltar para o Banco de Talentos", "neutro"]] };
     }
     if (e === "desistiu") return { botoes: [["reativar", `Retomar o processo (volta para ${T.ETAPAS[item.r.desistencia?.etapa]?.rot ?? "a triagem"})`, "primario"]] };
@@ -503,15 +516,17 @@
   }
 
   // ---------- intermunicipal (pedido de 04/12) ----------
+  // valor mensal da passagem (pedido de 09/12); registros antigos guardavam o valor por dia
+  const passagemMes = (d) => (d?.valor === "" || d?.valor == null ? "" : d.mensal ? Number(d.valor) : Math.round(Number(d.valor) * 22 * 100) / 100);
   function deslocamentoHtml(item) {
-    const d = item.r.deslocamento || {};
+    const d = item.r.deslocamento || {}, vm = passagemMes(d);
     return `<section><h4>Deslocamento intermunicipal</h4>
       <form id="bt-desl-form" class="bt-desl">
         <label class="bt-check"><input type="checkbox" name="outra_cidade"${d.outra_cidade ? " checked" : ""} /> Mora em outra cidade</label>
         <label class="bt-campo"><span>Cidade de origem</span><input class="select" name="cidade" maxlength="60" value="${esc(d.cidade || "")}" placeholder="Ex.: Bezerros" /></label>
-        <label class="bt-campo"><span>Valor da passagem (R$, ida e volta por dia)</span><input class="select" name="valor" inputmode="decimal" value="${esc(d.valor ?? "")}" placeholder="0,00" /></label>
+        <label class="bt-campo"><span>Valor da passagem (R$, ida e volta por mês)</span><input class="select" name="valor" inputmode="decimal" value="${esc(vm === "" ? "" : String(vm).replace(".", ","))}" placeholder="0,00" /></label>
         <button type="submit" class="btn">Salvar</button>
-        ${d.outra_cidade && d.valor ? `<small class="footnote">Estimativa: ${dinheiro(Number(d.valor) * 22)} por mês (22 dias úteis).</small>` : ""}
+        ${d.outra_cidade && vm && !d.mensal ? `<small class="footnote">Valor convertido do antigo valor por dia (× 22 dias úteis). Confira e salve.</small>` : ""}
       </form></section>`;
   }
   function ligarDeslocamento(item) {
@@ -519,8 +534,8 @@
     f?.addEventListener("submit", (ev) => {
       ev.preventDefault();
       const valor = String(f.valor.value).replace(/\./g, "").replace(",", ".").replace(/[^\d.]/g, "");
-      const d = { outra_cidade: f.outra_cidade.checked, cidade: f.cidade.value.trim(), valor: valor === "" ? "" : Number(valor) };
-      salvar(item, (n) => { n.deslocamento = d; }, d.outra_cidade ? `Intermunicipal: ${d.cidade || "outra cidade"}${d.valor !== "" ? ` · passagem ${dinheiro(d.valor)}` : ""}` : "Deslocamento: mora na cidade");
+      const d = { outra_cidade: f.outra_cidade.checked, cidade: f.cidade.value.trim(), valor: valor === "" ? "" : Number(valor), mensal: true };
+      salvar(item, (n) => { n.deslocamento = d; }, d.outra_cidade ? `Intermunicipal: ${d.cidade || "outra cidade"}${d.valor !== "" ? ` · passagem ${dinheiro(d.valor)}/mês` : ""}` : "Deslocamento: mora na cidade");
     });
   }
 
@@ -1015,7 +1030,8 @@
     { id: "farda", rot: "Farda (tamanho)", tipo: "sel", op: ["", "PP", "P", "M", "G", "GG", "XG", "XGG"] },
     { id: "bota", rot: "Bota (número)", tipo: "sel", op: ["", ...Array.from({ length: 14 }, (_, i) => String(34 + i))] },
     { id: "alelo", rot: "Alelo", tipo: "sel", op: ["", "Sim", "Não"] },
-    { id: "transporte", rot: "Transporte local (desconto de 6%)", tipo: "sel", op: ["", "Sim", "Não"] },
+    { id: "transporte", rot: "Vale-transporte (desconto de 6%)", tipo: "sel", op: ["", "Sim", "Não"] },
+    { id: "passagens", rot: "Leva vale-transporte: quantas passagens por dia?", tipo: "num", se: ["transporte", "Sim"] },
     { id: "seguro", rot: "Está recebendo seguro-desemprego?", tipo: "sel", op: ["", "Sim", "Não"] },
     { id: "filhos_ir", rot: "Filhos dependentes para IR?", tipo: "sel", op: ["", "Sim", "Não", "Não tem filhos"] },
     { id: "cor", rot: "Autodeclaração de cor/raça", tipo: "sel", op: ["", "Branca", "Preta", "Parda", "Amarela", "Indígena", "Prefere não declarar"] },
@@ -1024,6 +1040,7 @@
     { id: "emerg_tel", rot: "Contato de emergência · telefone *", tipo: "tel", grupo: "emergencia" },
     { id: "emerg_parentesco", rot: "Grau de parentesco *", tipo: "sel", grupo: "emergencia", op: T.PARENTESCOS },
   ];
+  const exameOk = (item) => ["entregue", "conferido"].includes((rascunho.get(item.id) ?? item.r.docs)?.itens?.exame);
   const docsDe = (item) => rascunho.get(item.id) ?? item.r.docs ?? { itens: {}, dados: {} };
   function docsHtml(item) {
     const d = docsDe(item), pr = T.progressoDocs(d), prazo = prazoDocs(d), editando = rascunho.has(item.id);
@@ -1045,9 +1062,10 @@
       </div>
       ${[["", "Dados da admissão"], ["emergencia", `Contato de emergência ${T.emergenciaOk(d.dados) ? "✓" : "<small>(obrigatório)</small>"}`]].map(([g, tit]) => `
       <div class="bt-docs-grupo">${tit}</div>
-      <div class="bt-docs-dados">${DADOS_DOC.filter((x) => (x.grupo || "") === g).map((x) => `<label class="bt-campo"><span>${esc(x.rot)}</span>${x.tipo === "date"
+      <div class="bt-docs-dados">${DADOS_DOC.filter((x) => (x.grupo || "") === g && (!x.se || d.dados?.[x.se[0]] === x.se[1])).map((x) => `<label class="bt-campo"><span>${esc(x.rot)}</span>${x.tipo === "date"
         ? `<input type="date" class="select" data-dado="${x.id}" min="2020-01-01" max="2099-12-31" value="${esc(d.dados?.[x.id] ?? "")}" />`
         : x.tipo === "sel" ? `<select class="select" data-dado="${x.id}">${x.op.map((o) => `<option${(d.dados?.[x.id] ?? "") === o ? " selected" : ""}>${esc(o)}</option>`).join("")}</select>`
+        : x.tipo === "num" ? `<input type="number" class="select" data-dado="${x.id}" min="1" max="12" step="1" inputmode="numeric" value="${esc(d.dados?.[x.id] ?? "")}" />`
         : `<input type="${x.tipo}" class="select" data-dado="${x.id}" value="${esc(d.dados?.[x.id] ?? "")}" maxlength="80"${x.tipo === "tel" ? ` inputmode="tel" placeholder="(81) 9 0000-0000"` : ""} />`}</label>`).join("")}</div>`).join("")}
       <div class="bt-docs-grupo">Documentos do candidato <small>(até 3 dias antes da admissão · * obrigatório)</small></div>
       ${T.DOCS_CANDIDATO.map(linha).join("")}
@@ -1069,6 +1087,7 @@
     document.querySelectorAll(".bt-ficha [data-dado]").forEach((el) => el.addEventListener("input", () => {
       // sexo muda a exigência da reservista, então redesenha; os outros só guardam o
       // valor (redesenhar a cada tecla tirava o cursor do campo e estragava a data)
+      if (el.dataset.dado === "transporte") return editar((d) => { d.dados.transporte = el.value; if (el.value !== "Sim") delete d.dados.passagens; });
       if (el.dataset.dado === "sexo") return editar((d) => { d.dados.sexo = el.value; if (el.value === "Feminino") d.itens.reservista = "na"; else if (d.itens.reservista === "na") d.itens.reservista = "pendente"; });
       const d = structuredClone(docsDe(item)); d.itens ??= {}; d.dados ??= {}; d.dados[el.dataset.dado] = el.value; rascunho.set(item.id, d);
       const b = document.getElementById("bt-docs-salvar"); b.disabled = false; b.textContent = "Salvar documentação";
@@ -1112,9 +1131,9 @@
         <div><b>NOME:</b> ${esc(r.cand.nome) || linhaVazia}</div><div><b>TELEFONE:</b> ${esc(r.cand.telefone) || linhaVazia}</div>
         <div><b>FUNÇÃO:</b> ${item ? esc(T.rotFuncao(funcaoDe(r))) : linhaVazia}</div><div><b>ENCAM. EXAME:</b> ${br(dd.exame_em)}</div>
         <div><b>Farda tam.:</b> ${esc(dd.farda || "______")} &nbsp; <b style="min-width:0">Bota tam.:</b> ${esc(dd.bota || "______")}</div><div><b>Admissão prevista:</b> ${br(dd.admissao)}</div>
-        <div><b>Alelo:</b> ${esc(dd.alelo || "______")}</div><div><b>Transporte local (6%):</b> ${esc(dd.transporte || "______")}</div>
+        <div><b>Alelo:</b> ${esc(dd.alelo || "______")}</div><div><b>Vale-transporte (6%):</b> ${esc(dd.transporte || "______")}${dd.transporte === "Sim" ? ` · ${esc(dd.passagens || "___")} passagem(ns)/dia` : ""}</div>
         <div><b>Seguro-desemprego?</b> ${esc(dd.seguro || "______")}</div><div><b>Filhos dependentes p/ IR?</b> ${esc(dd.filhos_ir || "______")}</div>
-        <div><b>Cor/raça (autodeclaração):</b> ${esc(dd.cor || "______")}</div><div><b>Intermunicipal:</b> ${r.deslocamento?.outra_cidade ? `${esc(r.deslocamento.cidade || "sim")}${r.deslocamento.valor !== "" && r.deslocamento.valor != null ? ` · passagem ${dinheiro(r.deslocamento.valor)}/dia` : ""}` : item ? "Não" : "______"}</div>
+        <div><b>Cor/raça (autodeclaração):</b> ${esc(dd.cor || "______")}</div><div><b>Intermunicipal:</b> ${r.deslocamento?.outra_cidade ? `${esc(r.deslocamento.cidade || "sim")}${r.deslocamento.valor !== "" && r.deslocamento.valor != null ? ` · passagem ${dinheiro(passagemMes(r.deslocamento))}/mês` : ""}` : item ? "Não" : "______"}</div>
         <div><b>Contato de emergência:</b> ${esc(dd.emerg_nome || linhaVazia)}</div><div><b>Telefone:</b> ${esc(dd.emerg_tel || "______________")} &nbsp; <b style="min-width:0">Parentesco:</b> ${esc(dd.emerg_parentesco || "__________")}</div>
       </div>
       <div class="rod">FORM. 26/07 · gerado pelo Banco de Talentos em ${new Date().toLocaleString("pt-BR")}</div>
@@ -1179,6 +1198,7 @@
     }[k];
     const textoObs = [k === "cpf_ok" ? "Verificação de CPF: nada consta" : k === "libera_cpf" ? "Verificação de CPF: liberado na análise humana" : k === "reprova_cpf" ? "Verificação de CPF: reprovado na análise humana" : k === "banco" ? "Aprovado – guardado no Banco de Talentos" : k === "reativar" ? "Processo retomado após desistência" : k === "aprova_entrevista" ? "Aprovado na entrevista" : k === "reprova_entrevista" ? "Reprovado na entrevista" : k === "aprova_teste" ? "Aprovado no teste prático" : k === "reprova_teste" ? "Reprovado no teste prático" : k === "documentacao" ? "Documentação de admissão iniciada" : k === "contratado_pend" ? `Contratado com pendências: ${T.progressoDocs(item.r.docs).faltam.map((d) => d.rot).join("; ")}` : "",
       como, dataIso ? `agendado para ${dataHoraBR(dataIso)}${k === "entrevista" && local ? ` · ${local}` : ""}` : "", obs].filter(Boolean).join(" · ");
+    if ((k === "contratado" || k === "contratado_pend") && !exameOk(item)) { msg = "⚠ Exame admissional pendente: não dá para marcar como contratado."; return render(); }
     if (k === "contratado_pend" && rascunho.has(item.id)) { msg = "⚠ Salve a documentação antes de marcar como contratado."; return render(); }
     const ent = rascunhoEnt.get(item.id); // entrevista digitada e ainda não salva vai junto
     await salvar(item, (n) => {
