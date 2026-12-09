@@ -269,17 +269,6 @@
 
     content.innerHTML = `
       ${msg ? `<div class="card bt-msg">${msg}</div>` : ""}
-      <div class="bt-cabeca">
-        <div><h2>Processo seletivo</h2>
-          <p>${legiveis.length} inscrito${legiveis.length === 1 ? "" : "s"}${st.de || st.ate ? " no período" : ""} · ${cont.entrevista + cont.verificacao + cont.teste} em seleção · ${cont.documentacao} em documentação</p></div>
-        <div class="bt-cabeca-acoes">
-          <button type="button" class="btn" id="bt-recarregar">${ic("atualizar")}Atualizar</button>
-          <button type="button" class="btn" id="bt-checklist">${ic("lista")}Checklist de documentação</button>
-          <button type="button" class="btn" id="bt-banco">${ic("estrela")}Banco de talentos (${cont.banco})</button>
-          <button type="button" class="btn" id="bt-qr">${ic("qr")}QR code para candidatos</button>
-          <a class="btn btn-primary" href="talentos.html?rh=1&ugb=${UGB}" target="_blank" rel="noopener">${ic("mais")}Cadastrar currículo</a>
-        </div>
-      </div>
       <div class="card bt-periodo">
         <b>Data de envio</b>
         <label>de <input type="date" class="select" id="bt-de" value="${esc(st.de)}" /></label>
@@ -287,10 +276,32 @@
         <span class="bt-periodo-atalhos">${atalhos.map(([k, r]) => `<button type="button" class="bt-atalho" data-periodo="${k}">${r}</button>`).join("")}</span>
         <span class="footnote" style="margin-left:auto;">${legiveis.length} de ${todosLegiveis.length} currículo(s) no período</span>
       </div>
-      <div class="bt-funil">${COLUNAS.map((k) => `
-        <button type="button" class="bt-etapa${st.etapa === k ? " on" : ""}" data-etapa="${k}" aria-pressed="${st.etapa === k}" style="--cor:${T.ETAPAS[k].cor}">
-          <span>${T.ETAPAS[k].rot}</span><b>${cont[k]}</b><small>${legiveis.length ? `${Math.round((cont[k] / legiveis.length) * 100)}% dos inscritos` : ""}</small></button>`).join("")}</div>
-      <div class="bt-fora"><span>Fora do fluxo</span>${funil.filter((k) => !COLUNAS.includes(k)).map((k) => `<button type="button" class="bt-etapa-p${st.etapa === k ? " on" : ""}" data-etapa="${k}" aria-pressed="${st.etapa === k}" style="--cor:${T.ETAPAS[k].cor}">${T.ETAPAS[k].rot}<b>${cont[k]}</b></button>`).join("")}</div>
+      <div class="bt-topo">
+        <div class="vg-card vg-hero bt-hero">
+          <div class="vg-eyebrow"><span class="vg-pulso"></span>Banco de Talentos · ${UGB}</div>
+          <div class="bt-hero-num"><b>${legiveis.length}</b><span>inscrito${legiveis.length === 1 ? "" : "s"}${st.de || st.ate ? " no período" : ""}</span></div>
+          <div class="vg-meta">
+            <div>Entrevistados<strong>${legiveis.filter(passouEntrevista).length}</strong>${cont.verificacao + cont.entrevista + cont.teste} em processo agora</div>
+            <div>Contratados<strong>${cont.contratado}</strong>${cont.documentacao ? `${cont.documentacao} em documentação` : "no período"}</div>
+            <div>Desistentes<strong>${cont.desistiu}</strong>${legiveis.length ? `${((cont.desistiu / legiveis.length) * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}% dos inscritos` : "—"}</div>
+          </div>
+          <div class="bt-hero-acoes">
+            <button type="button" class="bt-btn-claro" id="bt-qr">${ic("qr")} QR code para candidatos</button>
+            <a class="bt-btn-claro" href="talentos.html?rh=1&ugb=${UGB}" target="_blank" rel="noopener">${ic("mais")} Cadastrar currículo</a>
+            <button type="button" class="bt-btn-claro bt-btn-destaque" id="bt-checklist">${ic("lista")} Checklist de documentação</button>
+            <button type="button" class="bt-btn-claro" id="bt-banco">${ic("estrela")} Banco de talentos (${cont.banco})</button>
+            <button type="button" class="bt-btn-claro" id="bt-recarregar">${ic("atualizar")} Atualizar</button>
+          </div>
+        </div>
+        <div class="vg-card bt-funcoes">
+          <div class="vg-eyebrow" style="color:var(--accent);">Candidatos por função (ativos)</div>
+          ${porFuncao.length ? porFuncao.map(({ f, q: n }) => `<button type="button" class="bt-funcao${st.funcao === f.k ? " on" : ""}" data-funcao="${f.k}"><span>${esc(f.rot)}</span><i style="width:${(n / porFuncao[0].q) * 100}%"></i><b>${n}</b></button>`).join("") : `<p class="footnote">Nenhum candidato ativo no período. Divulgue o QR code.</p>`}
+        </div>
+      </div>
+      <div class="bt-funil">${funil.map((k) => `
+        <button type="button" class="bt-etapa${st.etapa === k ? " on" : ""}" data-etapa="${k}" style="--cor:${T.ETAPAS[k].cor}">
+          <span>${T.ETAPAS[k].rot}</span><b>${cont[k]}</b><small>${legiveis.length ? `${Math.round((cont[k] / legiveis.length) * 100)}%` : ""}</small></button>`).join("")}</div>
+      ${painelHtml(legiveis)}
       ${andamentoHtml(legiveis)}
       <div class="card" id="bt-lista">
         <div class="bt-barra">
@@ -315,10 +326,6 @@
           : `<p class="footnote" style="padding:12px 0;">${legiveis.length ? "Nenhum candidato neste filtro." : todosLegiveis.length ? "Nenhum currículo enviado neste período." : "Ainda não chegou nenhum currículo. Use o botão QR code para divulgar o link."}</p>`}
         ${itens.some((x) => x.ilegivel) ? `<p class="footnote">${itens.filter((x) => x.ilegivel).length} registro(s) não puderam ser abertos com esta chave.</p>` : ""}
       </div>
-      ${painelHtml(legiveis)}
-      <div class="card"><div class="section-head" style="margin-bottom:10px;"><h2>Candidatos ativos por função</h2></div><div class="bt-funcoes">
-          ${porFuncao.length ? porFuncao.map(({ f, q: n }) => `<button type="button" class="bt-funcao${st.funcao === f.k ? " on" : ""}" data-funcao="${f.k}"><span>${esc(f.rot)}</span><i style="width:${(n / porFuncao[0].q) * 100}%"></i><b>${n}</b></button>`).join("") : `<p class="footnote">Nenhum candidato ativo no período. Divulgue o QR code.</p>`}
-      </div></div>
       <p class="footnote">Regras: depois da entrevista e antes do teste prático, o CPF passa pela verificação (registro encontrado vai para análise humana, nunca reprova sozinho). Reprovado na verificação de CPF ou na entrevista fica bloqueado por ${T.MESES_BLOQUEIO} meses; reprovado no teste prático não participa mais. Valem para a mesma pessoa em qualquer envio e em qualquer obra (CPF, telefone ou e-mail iguais). Currículos guardados criptografados.</p>
       <div id="bt-modal"></div>`;
     msg = "";
