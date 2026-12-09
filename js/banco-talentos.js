@@ -54,7 +54,7 @@
     cadeado: '<path d="M5 11h14v9H5zM8 11V8a4 4 0 0 1 8 0v3"/>',
   };
   const ic = (n) => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TRACOS[n]}</svg>`;
-  const st = { busca: "", funcao: "", setor: "", vinculo: "", etapa: "", ordem: "recentes", fase: "", de: "", ate: "" };
+  const st = { busca: "", funcao: "", setor: "", vinculo: "", etapa: "", ordem: "recentes", fase: "", de: "", ate: "", outra: "" };
   const dinheiro = (v) => (v === "" || v == null || isNaN(Number(v)) ? "—" : Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
   const hojeIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
   // filtro por data de envio (pedido de 04/12): vale para indicadores, painel, andamento e lista
@@ -130,6 +130,14 @@
     if (bloq) return { tipo: "bloqueado", ate: bloq.r.status.bloqueado_ate, texto: `Reprovado ${bloq.r.status.motivo_bloqueio === "cpf" ? "na verificação de CPF" : "na entrevista"}: só pode participar de nova seleção a partir de ${dataBR(bloq.r.status.bloqueado_ate)}.`, outros: mesmos.length - 1 };
     return { tipo: null, outros: mesmos.length - 1 };
   }
+  // Mesma pessoa em processo em outra obra da mesma região (pedido de 09/12: obras agrupadas por região)
+  const regiaoDe = (ugb) => window.UGBS.find((u) => u.chave === ugb)?.regiao;
+  function outrasObras(item) {
+    const ch = new Set(T.chavesPessoa(item.r.cand)), u = ugbDe(item), reg = regiaoDe(u);
+    return itens.filter((x) => x !== item && !x.ilegivel && ugbDe(x) !== u && regiaoDe(ugbDe(x)) === reg && ATIVAS.includes(T.etapaAtual(x.r)) && T.chavesPessoa(x.r.cand).some((k) => ch.has(k)))
+      .map((x) => ({ ugb: ugbDe(x), etapa: T.etapaAtual(x.r) }));
+  }
+  const textoOutras = (oo) => oo.map((o) => `${o.ugb} (${T.ETAPAS[o.etapa]?.rot ?? o.etapa})`).join(", ");
   const etapaVista = (item) => {
     const e = T.etapaAtual(item.r), rs = restricao(item);
     if (rs.tipo === "eliminado" && e !== "eliminado" && e !== "contratado") return "eliminado";
@@ -266,7 +274,7 @@
     legiveis.forEach((x) => cont[etapaVista(x)]++);
     const q = T.semAcento(st.busca);
     const fase = T.FASES[st.fase];
-    let lista = legiveis.filter((x) => (!st.etapa || etapaVista(x) === st.etapa) && (!fase || fase.etapas.includes(etapaVista(x))) && (!st.funcao || funcaoDe(x.r) === st.funcao) && (!st.setor || (x.r.setor || "-") === st.setor) && (!st.vinculo || vinculoDe(x.r) === st.vinculo) &&
+    let lista = legiveis.filter((x) => (!st.etapa || etapaVista(x) === st.etapa) && (!fase || fase.etapas.includes(etapaVista(x))) && (!st.funcao || funcaoDe(x.r) === st.funcao) && (!st.setor || (x.r.setor || "-") === st.setor) && (!st.vinculo || vinculoDe(x.r) === st.vinculo) && (!st.outra || outrasObras(x).length > 0) &&
       (!q || T.semAcento(`${x.r.cand.nome} ${x.r.cand.cidade ?? ""} ${x.r.deslocamento?.cidade ?? ""} ${x.r.cand.telefone} ${T.rotFuncao(funcaoDe(x.r))}`).includes(q)));
     lista.sort(st.ordem === "aderencia" ? (a, b) => aderencia(b.r) - aderencia(a.r) : st.ordem === "nome" ? (a, b) => a.r.cand.nome.localeCompare(b.r.cand.nome, "pt-BR") : (a, b) => new Date(b.criado_em) - new Date(a.criado_em));
     const funil = ["triagem", "entrevista", "verificacao", "teste", "documentacao", "contratado", "banco", "desistiu", "bloqueado", "liberado", "eliminado"];
@@ -317,13 +325,14 @@
           <select class="select" id="bt-vinculo" aria-label="Direto ou indireto"><option value="">Direto e indireto</option>${T.VINCULOS.map((v) => `<option value="${v}"${st.vinculo === v ? " selected" : ""}>${v} (${legiveis.filter((x) => vinculoDe(x.r) === v).length})</option>`).join("")}</select>
           <select class="select" id="bt-setor" aria-label="Setor"><option value="">Todos os setores</option>${[...T.SETORES, "-"].map((s) => `<option value="${s}"${st.setor === s ? " selected" : ""}>${s === "-" ? "Sem setor" : s} (${legiveis.filter((x) => (x.r.setor || "-") === s).length})</option>`).join("")}</select>
           <select class="select" id="bt-ordem">${[["recentes", "Mais recentes"], ["aderencia", "Maior aderência"], ["nome", "Nome"]].map(([k, r]) => `<option value="${k}"${st.ordem === k ? " selected" : ""}>${r}</option>`).join("")}</select>
-          ${st.etapa || st.funcao || st.setor || st.vinculo || st.busca || st.fase ? `<button type="button" class="btn" id="bt-limpar">Limpar filtros</button>` : ""}
+          <select class="select" id="bt-outra" aria-label="Em outra obra da região"><option value="">Todas as obras da região</option><option value="sim"${st.outra ? " selected" : ""}>Também em processo em outra obra da região (${legiveis.filter((x) => outrasObras(x).length).length})</option></select>
+          ${st.etapa || st.funcao || st.setor || st.vinculo || st.busca || st.fase || st.outra ? `<button type="button" class="btn" id="bt-limpar">Limpar filtros</button>` : ""}
           <span class="footnote" style="margin-left:auto;">${lista.length} candidato(s)${st.etapa ? ` · ${esc(T.ETAPAS[st.etapa].rot)}` : ""}</span>
         </div>
         ${lista.length ? `<div class="table-wrap"><table class="data bt-tab"><thead><tr><th>Candidato</th><th>Função (triagem)</th><th>Contato</th><th>Enviado</th><th>Status</th></tr></thead><tbody>
           ${lista.map((x) => { const r = x.r, rs = restricao(x), a = aderencia(r), id_ = idade(r.cand.nascimento), dl = r.deslocamento; return `
           <tr class="bt-linha" data-id="${x.id}" tabindex="0">
-            <td><span class="bt-avatar">${esc(r.cand.nome.split(" ").filter((p) => p.length > 2).slice(0, 2).map((p) => p[0]).join(""))}</span><div class="bt-nome"><b>${esc(r.cand.nome)}</b>${rs.outros > 0 ? ` <span class="bt-dup" title="Mesma pessoa em outro envio">⚠ ${rs.outros + 1} envios</span>` : ""}${dl?.outra_cidade ? ` <span class="bt-inter" title="Intermunicipal">${esc(dl.cidade || "outra cidade")}${dl.valor ? ` · ${dinheiro(passagemMes(dl))}/mês` : ""}</span>` : ""}<small>${[r.cand.cidade, id_ ? `${id_} anos` : "", r.cand.cnh ? `CNH ${r.cand.cnh}` : "", r.arquivo?.tipo === "application/pdf" ? "currículo em PDF" : r.arquivo ? "currículo em foto" : ""].filter(Boolean).map(esc).join(" · ")}</small></div></td>
+            <td><span class="bt-avatar">${esc(r.cand.nome.split(" ").filter((p) => p.length > 2).slice(0, 2).map((p) => p[0]).join(""))}</span><div class="bt-nome"><b>${esc(r.cand.nome)}</b>${rs.outros > 0 ? ` <span class="bt-dup" title="Mesma pessoa em outro envio">⚠ ${rs.outros + 1} envios</span>` : ""}${(() => { const oo = outrasObras(x); return oo.length ? ` <span class="bt-outra" title="Mesma pessoa em processo em outra obra da região">também em ${esc(textoOutras(oo))}</span>` : ""; })()}${dl?.outra_cidade ? ` <span class="bt-inter" title="Intermunicipal">${esc(dl.cidade || "outra cidade")}${dl.valor ? ` · ${dinheiro(passagemMes(dl))}/mês` : ""}</span>` : ""}<small>${[r.cand.cidade, id_ ? `${id_} anos` : "", r.cand.cnh ? `CNH ${r.cand.cnh}` : "", r.arquivo?.tipo === "application/pdf" ? "currículo em PDF" : r.arquivo ? "currículo em foto" : ""].filter(Boolean).map(esc).join(" · ")}</small></div></td>
             <td>${chipVinculo(r)}${r.setor ? `<span class="bt-setor">${esc(r.setor)}</span> ` : ""}<b>${esc(T.rotFuncao(funcaoDe(r)))}</b>${r.funcao_definida ? ` <small class="bt-tag">definida pelo RH</small>` : ""}<div class="bt-ader"><i style="width:${a}%; background:${a >= 60 ? "#2E9E5B" : a >= 35 ? "#E8B33A" : "#D64545"}"></i></div><small>${r.triagem?.sem_texto ? "foto: ler o texto na ficha" : `${a}% de aderência`}${r.cand.funcao_desejada && r.cand.funcao_desejada !== funcaoDe(r) ? ` · quer ${esc(T.rotFuncao(r.cand.funcao_desejada).toLowerCase())}` : ""}</small></td>
             <td>${esc(r.cand.telefone)}<small>${esc(r.origem)}</small></td>
             <td>${dataBR(x.criado_em)}</td>
@@ -344,9 +353,10 @@
     document.getElementById("bt-busca").addEventListener("input", (e) => { clearTimeout(tBusca); tBusca = setTimeout(() => { st.busca = e.target.value; render(); const b = document.getElementById("bt-busca"); b.focus(); b.setSelectionRange(b.value.length, b.value.length); }, 250); });
     document.getElementById("bt-funcao").addEventListener("change", (e) => { st.funcao = e.target.value; render(); });
     document.getElementById("bt-vinculo").addEventListener("change", (e) => { st.vinculo = e.target.value; render(); });
+    document.getElementById("bt-outra").addEventListener("change", (e) => { st.outra = e.target.value; render(); });
     document.getElementById("bt-setor").addEventListener("change", (e) => { st.setor = e.target.value; render(); });
     document.getElementById("bt-ordem").addEventListener("change", (e) => { st.ordem = e.target.value; render(); });
-    document.getElementById("bt-limpar")?.addEventListener("click", () => { Object.assign(st, { busca: "", funcao: "", setor: "", vinculo: "", etapa: "", fase: "" }); render(); });
+    document.getElementById("bt-limpar")?.addEventListener("click", () => { Object.assign(st, { busca: "", funcao: "", setor: "", vinculo: "", etapa: "", fase: "", outra: "" }); render(); });
     const periodo = () => { if (["bt-de", "bt-ate"].some((i) => { const v = document.getElementById(i).value; return v && v < "2000"; })) return; st.de = document.getElementById("bt-de").value; st.ate = document.getElementById("bt-ate").value; render(); };
     document.getElementById("bt-de").addEventListener("change", periodo);
     document.getElementById("bt-ate").addEventListener("change", periodo);
@@ -382,12 +392,20 @@
   const cpfEmDia = (r) => { const v = r.verificacao, s = T.situacaoCpf(v).situacao; return !!v && (s === "ok" || (s === "analise" && v.decisao === "liberado")) && Date.now() - new Date(v.atualizado_em || 0) < 90 * 864e5; };
   // ---------- convite da entrevista pelo WhatsApp (pedido de 08/12) ----------
   // Local: o desta ficha, senão o último usado na mesma obra, senão o padrão de Caruaru.
-  const localDe = (item) => item.r.status?.entrevista_local
+  const localDe = (item, tipo = "entrevista") => (tipo === "teste" ? item.r.status?.teste_local : null) ?? item.r.status?.entrevista_local
     ?? itens.filter((x) => x.r?.status?.entrevista_local && ugbDe(x) === ugbDe(item)).sort((a, b) => String(b.r.status.convite_em ?? "").localeCompare(String(a.r.status.convite_em ?? "")))[0]?.r.status.entrevista_local
     ?? (/^CA-/.test(ugbDe(item)) ? "Canteiro de Obras da Viana e Moura – Caruaru/PE" : "");
   const isoLocal = (iso) => { if (!iso) return ""; const d = new Date(iso); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16); };
-  function mensagemConvite(item, data, local) {
+  function mensagemConvite(item, data, local, tipo = "entrevista") {
     const cidade = local.match(/([^–—,-]+\/\s*[A-Z]{2})\.?\s*$/i)?.[1].trim(), [dia, hora] = data ? data.split("T") : [];
+    if (tipo === "teste") return [
+      "A Viana e Moura Construções informa que você foi aprovado(a) na entrevista e convida você para o *TESTE PRÁTICO* da vaga de:",
+      `*${T.rotFuncao(funcaoDe(item.r)).toUpperCase()}${cidade ? ` – ${cidade.toUpperCase()}` : ""}*`,
+      `📅 Data: ${dia ? dia.split("-").reverse().join("/") : "__/__/____"}\n⏰ Horário: ${hora || "____"}\n📍 Local: ${local ? local.replace(/\.?\s*$/, ".") : "____"}`,
+      "*ORIENTAÇÕES PARA O TESTE PRÁTICO:*",
+      "• Confirmar sua participação pelo WhatsApp;\n• Comparecer usando sapato fechado.",
+      "O teste prático é uma etapa eliminatória do processo seletivo. Venha preparado.",
+    ].join("\n\n");
     return [
       "A Viana e Moura Construções convida você a participar do nosso processo seletivo para a vaga de:",
       `*${T.rotFuncao(funcaoDe(item.r)).toUpperCase()}${cidade ? ` – ${cidade.toUpperCase()}` : ""}*`,
@@ -397,20 +415,20 @@
       "Nosso processo seletivo é composto por etapas eliminatórias. Portanto, venha preparado para participar das etapas previstas.",
     ].join("\n\n");
   }
-  function conviteHtml(item) {
-    const dig = passoDig.get(item.id) ?? {}, data = dig.data ?? isoLocal(item.r.status?.entrevista_em), local = dig.local ?? localDe(item);
+  function conviteHtml(item, tipo = "entrevista") {
+    const dig = passoDig.get(item.id) ?? {}, data = dig.data ?? isoLocal(item.r.status?.[`${tipo}_em`]), local = dig.local ?? localDe(item, tipo);
     const zap = String(item.r.cand.telefone ?? "").replace(/\D/g, "").length >= 10;
-    return `<div class="bt-docs-dados"><label class="bt-campo"><span>Data e horário da entrevista</span><input type="datetime-local" class="select" id="bt-data" max="2099-12-31T23:59" value="${esc(data)}" /></label>
+    return `<div class="bt-docs-dados"><label class="bt-campo"><span>Data e horário ${tipo === "teste" ? "do teste prático" : "da entrevista"}</span><input type="datetime-local" class="select" id="bt-data" max="2099-12-31T23:59" value="${esc(data)}" /></label>
       <label class="bt-campo"><span>Local da obra</span><input class="select" id="bt-local" maxlength="160" placeholder="Canteiro de Obras da Viana e Moura – Cidade/PE" value="${esc(local)}" /></label></div>
-      <label class="bt-campo"><span>Mensagem (pode editar)</span><textarea class="select" id="bt-conv" rows="9">${esc(dig.conv ?? mensagemConvite(item, data, local))}</textarea></label>
+      <label class="bt-campo"><span>Mensagem (pode editar)</span><textarea class="select" id="bt-conv" rows="9" data-tipo="${tipo}">${esc(dig.conv ?? mensagemConvite(item, data, local, tipo))}</textarea></label>
       <div class="bt-docs-acoes" style="margin-bottom:10px;">${zap ? `<button type="button" class="btn btn-primary" id="bt-conv-zap">Chamar pelo WhatsApp</button>` : `<span class="footnote">Sem telefone válido para o WhatsApp.</span>`}<button type="button" class="btn" id="bt-conv-copiar">Copiar mensagem</button></div>`;
   }
   function ligarConvite(item) {
     const txt = document.getElementById("bt-conv");
     if (!txt) return;
-    const data = document.getElementById("bt-data"), local = document.getElementById("bt-local");
+    const data = document.getElementById("bt-data"), local = document.getElementById("bt-local"), tipo = txt.dataset.tipo;
     const guarda = (o) => passoDig.set(item.id, { ...passoDig.get(item.id), ...o });
-    [data, local].forEach((el) => el.addEventListener("input", () => { guarda({ data: data.value, local: local.value }); if (passoDig.get(item.id).conv === undefined) txt.value = mensagemConvite(item, data.value, local.value.trim()); }));
+    [data, local].forEach((el) => el.addEventListener("input", () => { guarda({ data: data.value, local: local.value }); if (passoDig.get(item.id).conv === undefined) txt.value = mensagemConvite(item, data.value, local.value.trim(), tipo); }));
     txt.addEventListener("input", () => guarda({ conv: txt.value }));
     const pronto = () => {
       const falta = !data.value ? [data, "Informe o dia e o horário completos."] : !local.value.trim() ? [local, "Informe o local da obra."] : null;
@@ -419,6 +437,13 @@
       return false;
     };
     const registrar = (como) => {
+      if (tipo === "teste") {
+        const e = T.etapaAtual(item.r);
+        // CPF nada consta: o convite já marca o teste. Em análise humana, a decisão continua nos botões.
+        if (e === "verificacao") { if (T.situacaoCpf(item.r.verificacao).situacao === "ok") return acao(item, "cpf_ok", como); guarda({ data: data.value, local: local.value }); return; }
+        const em = new Date(data.value).toISOString(), onde = local.value.trim();
+        return salvar(item, (n) => { n.status.teste_em = em; n.status.teste_local = onde; n.status.teste_convite_em = new Date().toISOString(); }, `${como} · teste prático em ${dataHoraBR(em)} · ${onde}`, () => { passoDig.delete(item.id); msg = "✓ Data e local do teste prático salvos."; });
+      }
       if (T.etapaAtual(item.r) !== "entrevista") return acao(item, "entrevista", como);
       const em = new Date(data.value).toISOString(), onde = local.value.trim();
       return salvar(item, (n) => { n.status.entrevista_em = em; n.status.entrevista_local = onde; n.status.convite_em = new Date().toISOString(); }, `${como} · entrevista em ${dataHoraBR(em)} · ${onde}`, () => { passoDig.delete(item.id); msg = "✓ Data e local da entrevista salvos."; });
@@ -435,11 +460,11 @@
       registrar("Convite copiado");
     });
   }
+  const conviteTeste = (item) => `<details class="bt-conv-det"${passoDig.get(item.id)?.data !== undefined || (T.etapaAtual(item.r) === "teste" && !item.r.status.teste_em) ? " open" : ""}><summary>${ic("agenda")}${item.r.status.teste_em ? `Teste prático em ${dataHoraBR(item.r.status.teste_em)} · ver ou reenviar convite` : "Marcar data do teste prático e mandar convite no WhatsApp"}</summary>${conviteHtml(item, "teste")}</details>`;
   const botoesEntrevista = (item) => [["aprova_entrevista", cpfEmDia(item.r) ? "✓ Aprovado na entrevista: ir para o teste prático (CPF já verificado)" : "✓ Aprovado na entrevista: ir para a verificação de CPF", "bom"], ["reprova_entrevista", `✕ Reprovado na entrevista (bloqueia ${T.MESES_BLOQUEIO} meses)`, "ruim"]];
   function acoesDe(item) {
     const e = T.etapaAtual(item.r), rs = restricao(item);
     if (rs.tipo === "eliminado" && e !== "contratado") return { bloqueio: rs.texto, botoes: [] };
-    const campoData = (rot) => `<label class="bt-campo"><span>${rot}</span><input type="datetime-local" class="select" id="bt-data" max="2099-12-31T23:59" /></label>`;
     if (e === "triagem" || e === "liberado") {
       if (rs.tipo === "bloqueado") return { bloqueio: rs.texto, botoes: [] };
       if (rascunhoEnt.has(item.id) || entAberta.has(item.id) || (e === "triagem" && item.r.entrevista)) return { botoes: botoesEntrevista(item) };
@@ -448,12 +473,12 @@
     if (e === "verificacao") {
       const sc = T.situacaoCpf(item.r.verificacao);
       if (sc.situacao === "pendente") return { aviso: `O teste prático só pode ser marcado depois da verificação de CPF. Falta: ${sc.falta.join(", ")}.`, botoes: [] };
-      if (sc.situacao === "ok") return { extra: campoData("Data do teste prático (opcional)"), botoes: [["cpf_ok", "✓ Verificação concluída (nada consta): marcar teste prático", "bom"]] };
-      return { aviso: "Registro encontrado ou consulta inconclusiva: a decisão é da análise humana (RH/gestor). Leia o parecer antes de decidir.", extra: campoData("Data do teste prático (se liberado)"),
+      if (sc.situacao === "ok") return { extra: conviteTeste(item), botoes: [["cpf_ok", "✓ Verificação concluída (nada consta): marcar teste prático", "bom"]] };
+      return { aviso: "Registro encontrado ou consulta inconclusiva: a decisão é da análise humana (RH/gestor). Leia o parecer antes de decidir.", extra: conviteTeste(item),
         botoes: [["libera_cpf", "Análise humana: liberado, marcar teste prático", "bom"], ["reprova_cpf", `Análise humana: reprovado (bloqueia ${T.MESES_BLOQUEIO} meses)`, "ruim"]] };
     }
     if (e === "entrevista") return { extra: `<details class="bt-conv-det"${passoDig.has(item.id) && passoDig.get(item.id).data !== undefined ? " open" : ""}><summary>${ic("agenda")}${item.r.status.entrevista_em ? `Entrevista em ${dataHoraBR(item.r.status.entrevista_em)} · ver ou reenviar convite` : "Marcar data e mandar convite no WhatsApp"}</summary>${conviteHtml(item)}</details>`, botoes: botoesEntrevista(item) };
-    if (e === "teste") return { botoes: [["aprova_teste", "✓ Aprovado no teste prático: ir para a documentação", "bom"], ["banco", "Aprovado, sem vaga agora: guardar no Banco de Talentos", "neutro"], ["reprova_teste", "✕ Reprovado no teste prático (sai da seleção)", "ruim"]] };
+    if (e === "teste") return { extra: conviteTeste(item), botoes: [["aprova_teste", "✓ Aprovado no teste prático: ir para a documentação", "bom"], ["banco", "Aprovado, sem vaga agora: guardar no Banco de Talentos", "neutro"], ["reprova_teste", "✕ Reprovado no teste prático (sai da seleção)", "ruim"]] };
     if (e === "banco") return { aviso: "Aprovado na seleção e guardado para futuras vagas.", botoes: [["documentacao", "Chamar para a vaga: iniciar documentação (FORM 26)", "primario"]] };
     if (e === "documentacao") {
       const pr = T.progressoDocs(rascunho.get(item.id) ?? item.r.docs);
@@ -931,6 +956,7 @@
           <div style="min-width:0; flex:1;"><h3>${esc(c.nome)}</h3><div>${chipVinculo(r)}${chipEtapa(etapaVista(item), subEtapa(item))}</div></div>
           <button type="button" class="bt-fechar" id="bt-fechar" aria-label="Fechar">✕</button>
         </div>
+        ${(() => { const oo = outrasObras(item); return oo.length ? `<div class="bt-aviso-ficha ruim" role="status">⚠ Esta pessoa também está em processo em outra obra da região: ${esc(textoOutras(oo))}. Combine com a outra obra antes de avançar.</div>` : ""; })()}
         ${ac.bloqueio || rs.outros > 0 ? `<div class="bt-alerta">${ac.bloqueio ? `${esc(ac.bloqueio)}` : ""}${rs.outros > 0 ? `<div>⚠ Esta pessoa tem ${rs.outros} outro(s) envio(s) no banco (mesmo CPF, telefone ou e-mail).</div>` : ""}</div>` : ""}
         ${avisoFicha ? `<div class="bt-aviso-ficha${avisoFicha.startsWith("⚠") ? " ruim" : ""}" role="status">${avisoFicha}</div>` : ""}
         <section class="bt-acoes bt-passo" style="--cor:${T.ETAPAS[etapaVista(item)]?.cor}"><h4>Próximo passo · ${esc(T.ETAPAS[etapaVista(item)]?.rot)}</h4>
@@ -1183,8 +1209,8 @@
     const agora = new Date().toISOString();
     const passo = {
       entrevista: (s) => { s.etapa = "entrevista"; s.entrevista_em = dataIso; if (local && dataIso) s.entrevista_local = local; if (como) s.convite_em = agora; delete s.entrevista_ok; delete s.bloqueado_ate; delete s.motivo_bloqueio; },
-      cpf_ok: (s) => { s.etapa = "teste"; s.teste_em = dataIso; },
-      libera_cpf: (s) => { s.etapa = "teste"; s.teste_em = dataIso; },
+      cpf_ok: (s) => { s.etapa = "teste"; s.teste_em = dataIso; if (local && dataIso) s.teste_local = local; if (como) s.teste_convite_em = agora; },
+      libera_cpf: (s) => { s.etapa = "teste"; s.teste_em = dataIso; if (local && dataIso) s.teste_local = local; if (como) s.teste_convite_em = agora; },
       reprova_cpf: (s) => { s.etapa = "bloqueado"; s.motivo_bloqueio = "cpf"; s.bloqueado_ate = T.somaMeses(agora, T.MESES_BLOQUEIO); },
       banco: (s) => { s.etapa = "banco"; },
       reativar: (s) => { s.etapa = item.r.desistencia?.etapa || "triagem"; },
