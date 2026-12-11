@@ -1622,3 +1622,44 @@ button.bt-mes:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 
 /* mesma pessoa em processo em outra obra da região (pedido de 09/12) */
 .bt-outra { font-size: 11px; font-weight: 700; color: #7A4FB0; background: color-mix(in srgb, #7A4FB0 14%, transparent); padding: 1px 6px; border-radius: 99px; }
+
+/* Vagas a preencher (pedido de 11/12) */
+.bt-vagas { margin-bottom: 14px; }
+.bt-vagas .section-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.bt-vagas-tab th.n, .bt-vagas-tab td.n { text-align: right; font-variant-numeric: tabular-nums; }
+.bt-vaga-linha { cursor: pointer; }
+.bt-vaga-linha:hover td { background: var(--accent-soft); }
+.bt-vaga-linha td { border-bottom: 0; }
+.bt-vaga-faltam { font-size: 16px; color: #B86A00; }
+.bt-vaga-linha.completa .bt-vaga-faltam { color: #2E9E5B; }
+.bt-vaga-ok { font-size: 11.5px; font-weight: 700; color: #2E9E5B; white-space: nowrap; }
+.bt-vaga-barra { max-width: 140px; min-width: 80px; }
+.bt-vaga-barra > i { background: #2E9E5B; }
+.bt-vaga-pouco { color: #B86A00; }
+.bt-vaga-reqs td { padding-top: 0; font-size: 12px; color: var(--ink-muted); }
+.bt-vaga-req { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 14px 4px 0; }
+.bt-vaga-req .bt-atalho { padding: 2px 9px; font-size: 11px; }
+.bt-vaga-req .bt-atalho.confirmar { border-color: #D64545; color: #D64545; }
+.bt-vaga-form { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, .7fr) minmax(0, 1fr); gap: 10px 12px; padding: 12px 14px; margin-bottom: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.bt-vaga-form .bt-vaga-obs, .bt-vaga-form .bt-docs-acoes { grid-column: 1 / -1; }
+.bt-vaga-form small { font-weight: 400; color: var(--ink-muted); }
+.bt-vaga-ficha { margin: 0 0 10px; font-size: 13px; padding: 7px 10px; border-radius: 8px; background: color-mix(in srgb, #B86A00 9%, var(--surface-raised)); }
+.bt-vaga-ficha.completa { background: color-mix(in srgb, #2E9E5B 10%, var(--surface-raised)); }
+@media (max-width: 720px) { .bt-vaga-form { grid-template-columns: 1fr 1fr; } .bt-vaga-form label:first-child { grid-column: 1 / -1; } }
+
+/* Ficha por etapa (pedido de 11/12) */
+.bt-abas { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); overflow-x: auto; flex-shrink: 0; }
+.bt-aba { flex: 1 1 0; min-width: 74px; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 7px 4px; border: 0; border-radius: 9px; background: transparent; font: inherit; font-size: 11px; font-weight: 700; line-height: 1.2; text-align: center; color: var(--ink-secondary); cursor: pointer; }
+.bt-aba-n { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 11.5px; border: 1.5px solid currentColor; }
+.bt-aba.feita { color: #2E9E5B; }
+.bt-aba.atual { color: var(--accent); }
+.bt-aba.atual .bt-aba-n { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.bt-aba[aria-pressed="true"] { background: var(--surface-raised); box-shadow: 0 1px 4px rgba(40, 12, 10, .14); }
+.bt-aba:not(:disabled):hover { background: var(--accent-soft); }
+.bt-aba:disabled { color: var(--ink-muted); opacity: .55; cursor: not-allowed; }
+.bt-aba-nota { margin: 0; padding: 9px 12px; border-radius: 10px; font-size: 13px; background: var(--surface); border: 1px dashed var(--border); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.bt-hist-det > summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; list-style: none; }
+.bt-hist-det > summary::-webkit-details-marker { display: none; }
+.bt-hist-det > summary h4 { margin: 0; }
+table.data tbody tr.bt-vaga-reqs:hover { background: transparent; }
+@media (max-width: 480px) { .bt-aba { min-width: 62px; font-size: 10.5px; padding: 6px 2px; } }

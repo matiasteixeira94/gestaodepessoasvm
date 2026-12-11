@@ -13,6 +13,8 @@
 // POST { acao:"enviar", registro, cv? }                 público (QR code), limitado por IP
 // POST { acao:"atualizar", id, sha, registro, token }   RH (token derivado da senha)
 // POST { acao:"excluir", id, token }                    RH
+// GET  ?o=vagas                 -> { ok, vagas: {k, iv, dados} | null, sha }
+// POST { acao:"vagas", registro, sha, token }          RH: vagas a preencher por obra e função
 // POST documentos de admissão do candidato: ver _documentos.js
 import { createHash, timingSafeEqual, randomBytes } from "node:crypto";
 import { obterIp, limiteExcedido } from "./_rateLimit.js";
@@ -158,6 +160,13 @@ export default async function handler(req, res) {
         while (req.query.apos === undefined && pg.proximo) { const mais = await listar(headers, pg.proximo); pg.itens.push(...mais.itens); pg.proximo = mais.proximo; }
         return res.status(200).json({ ok: true, ...pg });
       }
+      if (o === "vagas") {
+        // vagas a preencher por obra e função (pedido de 11/12), cifradas como os currículos
+        try {
+          const { conteudo, sha } = await lerArquivoGitHub("vagas.json", headers, BRANCH_TALENTOS);
+          return res.status(200).json({ ok: true, vagas: JSON.parse(conteudo), sha });
+        } catch (e) { if (e.status === 404) return res.status(200).json({ ok: true, vagas: null, sha: null }); throw e; }
+      }
       if (o === "cv" && ID_OK.test(String(req.query.id))) {
         // leitura "raw": no formato JSON o GitHub devolve vazio acima de 1 MB
         const bruto = await lerArquivoBrutoGitHub(`cv/${req.query.id}.json`, headers, BRANCH_TALENTOS);
@@ -202,6 +211,24 @@ export default async function handler(req, res) {
     catch (e) {
       console.error(`talentos ${body.acao}:`, e);
       return res.status(e.status === 404 ? 404 : 502).json({ ok: false, erro: e.status === 404 ? "Não encontrado." : "Não consegui agora. Tente de novo em instantes." });
+    }
+  }
+
+  // vagas a preencher (pedido de 11/12): um arquivo só, vagas.json, cifrado pela tela do RH
+  if (body.acao === "vagas") {
+    if (limiteExcedido(`talentos-rh:${ip}`, { max: 120, janelaMs: 15 * 60 * 1000 })) {
+      return res.status(429).json({ ok: false, erro: "Muitas alterações seguidas. Aguarde alguns minutos." });
+    }
+    try {
+      if (!(await tokenValido(body.token, headers))) return res.status(403).json({ ok: false, erro: "Senha do Banco de Talentos inválida." });
+      if (!envelopeOk(body.registro, 200_000) || (body.sha != null && typeof body.sha !== "string")) return res.status(400).json({ ok: false, erro: "Vagas inválidas." });
+      const reg = { v: 1, k: body.registro.k, iv: body.registro.iv, dados: body.registro.dados, alterado_em: new Date().toISOString() };
+      await gravarArquivoGitHub("vagas.json", JSON.stringify(reg), body.sha || null, "Banco de Talentos: vagas", headers, { branch: BRANCH_TALENTOS });
+      return res.status(200).json({ ok: true, sha: await shaArquivoGitHub("vagas.json", headers, BRANCH_TALENTOS) });
+    } catch (e) {
+      console.error("talentos vagas:", e);
+      if (e.status === 409 || e.status === 422) return res.status(409).json({ ok: false, erro: "Outra pessoa alterou as vagas agora. Clique em Atualizar e tente de novo." });
+      return res.status(502).json({ ok: false, erro: "Não consegui gravar agora. Tente de novo." });
     }
   }
 

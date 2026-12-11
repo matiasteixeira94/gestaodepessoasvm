@@ -28,6 +28,9 @@
   const LINK_PUBLICO = `${location.origin}/talentos.html${UGB === window.UGB_PADRAO ? "" : `?ugb=${UGB}`}`;
 
   let acesso = null, itens = [], aberto = null, msg = "", avisoFicha = ""; // avisoFicha: resultado da última gravação, mostrado dentro da ficha
+  // vagas a preencher (pedido de 11/12): { lista: [{ id, ugb, funcao, qtd, aberta_em, obs, encerrada_em }] }, cifradas em vagas.json
+  let vagas = { lista: [] }, vagasSha = null, vagasErro = "", vagaEdit = null; // vagaEdit: null, "nova" ou o id em edição
+  const abaSel = new Map(); // id -> etapa da ficha escolhida pelo RH para consultar (pedido de 11/12: uma etapa por vez)
   const passoDig = new Map(); // id -> { data, obs } digitados no "Próximo passo" e ainda não usados
   const rascunho = new Map(); // id -> docs em edição (checklist FORM 26), até clicar em Salvar
   const E = window.ENTREVISTA, RASC = "gp_talentos_entrevista_"; // roteiro de entrevista
@@ -110,6 +113,7 @@
         catch { return { id: b.id, sha: b.sha, criado_em: b.criado_em, ilegivel: true }; }
       }));
       await recuperarRascunhos();
+      await carregarVagas();
       const temDocs = await buscarRecebidos();
       render();
       if (temDocs) marcarRecebidos();
@@ -265,6 +269,119 @@
     </div>`;
   }
 
+  // ---------- vagas a preencher (pedido de 11/12) ----------
+  // O RH abre a vaga (obra, função, quantidade, data). Contratada = candidato da
+  // mesma obra e função marcado como contratado a partir da data de abertura; com
+  // mais de uma vaga da mesma função, as contratações preenchem a mais antiga primeiro.
+  async function carregarVagas() {
+    try {
+      const j = await T.api({ o: "vagas" });
+      vagas = j.vagas ? await T.decifrar(j.vagas, acesso.priv) : { lista: [] };
+      vagas.lista ??= []; vagasSha = j.sha; vagasErro = "";
+    } catch (e) { vagasErro = e.message; }
+  }
+  async function salvarVagas(mudar, texto) {
+    const novo = structuredClone(vagas);
+    mudar(novo);
+    novo.atualizado_em = new Date().toISOString(); novo.por = session.nome;
+    try {
+      const { sha } = await T.api(null, { acao: "vagas", sha: vagasSha, token: acesso.token, registro: await T.cifrar(novo, acesso.pub) });
+      vagas = novo; vagasSha = sha; vagaEdit = null; msg = texto;
+    } catch (e) {
+      msg = `⚠ Não salvei as vagas: ${esc(e.message)}`;
+      if (e.status === 403) { T.sair(); acesso = null; return entrar(); }
+    }
+    render();
+    document.getElementById("bt-vagas")?.scrollIntoView({ block: "nearest" });
+  }
+  const diaLocal = (iso) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  const EM_PROCESSO = ["entrevista", "verificacao", "teste", "documentacao"];
+  // por função da obra: vagas abertas (com quantas cada uma já preencheu) e quem está em cada fase
+  function contaVagas() {
+    const abertas = vagas.lista.filter((v) => (v.ugb || window.UGB_PADRAO) === UGB && !v.encerrada_em).sort((a, b) => a.aberta_em.localeCompare(b.aberta_em) || a.id.localeCompare(b.id));
+    const gente = daUgb();
+    const porFuncao = new Map();
+    abertas.forEach((v) => { if (!porFuncao.has(v.funcao)) porFuncao.set(v.funcao, { funcao: v.funcao, reqs: [] }); porFuncao.get(v.funcao).reqs.push({ ...v, feitas: [] }); });
+    porFuncao.forEach((g) => {
+      const daFuncao = gente.filter((x) => funcaoDe(x.r) === g.funcao);
+      daFuncao.filter((x) => etapaVista(x) === "contratado" && contratadoEm(x)).map((x) => ({ x, dia: diaLocal(contratadoEm(x)) })).sort((a, b) => a.dia.localeCompare(b.dia))
+        .forEach(({ x, dia }) => { const v = g.reqs.find((q) => q.aberta_em <= dia && q.feitas.length < q.qtd); if (v) v.feitas.push(x); });
+      g.qtd = g.reqs.reduce((s, q) => s + q.qtd, 0);
+      g.contratados = g.reqs.flatMap((q) => q.feitas);
+      g.faltam = Math.max(0, g.qtd - g.contratados.length);
+      g.processo = daFuncao.filter((x) => EM_PROCESSO.includes(etapaVista(x)));
+      g.banco = daFuncao.filter((x) => etapaVista(x) === "banco");
+      g.triagem = daFuncao.filter((x) => ["triagem", "liberado"].includes(etapaVista(x)));
+    });
+    return [...porFuncao.values()].sort((a, b) => b.faltam - a.faltam || T.rotFuncao(a.funcao).localeCompare(T.rotFuncao(b.funcao), "pt-BR"));
+  }
+  function vagasHtml() {
+    if (vagasErro) return `<div class="card bt-vagas" id="bt-vagas"><div class="section-head"><h2>Vagas a preencher · ${UGB}</h2></div><p class="footnote">Não consegui abrir as vagas agora (${esc(vagasErro)}). Clique em Atualizar.</p></div>`;
+    const grupos = contaVagas(), tot = grupos.reduce((s, g) => s + g.qtd, 0), feitas = grupos.reduce((s, g) => s + g.contratados.length, 0);
+    const nomes = (l) => l.map((x) => x.r.cand.nome.split(" ").slice(0, 2).join(" ")).join(", ");
+    const ed = vagaEdit && vagaEdit !== "nova" ? vagas.lista.find((v) => v.id === vagaEdit) : null;
+    const form = vagaEdit ? `<form class="bt-vaga-form" id="bt-vaga-form" autocomplete="off">
+        <label class="bt-campo"><span>Função</span><select class="select" name="funcao" required>${T.FUNCOES.map((f) => `<option value="${f.k}"${(ed?.funcao ?? st.funcao) === f.k ? " selected" : ""}>${esc(f.rot)}</option>`).join("")}</select></label>
+        <label class="bt-campo"><span>Quantas pessoas</span><input type="number" class="select" name="qtd" min="1" max="500" step="1" inputmode="numeric" required value="${esc(ed?.qtd ?? "")}" /></label>
+        <label class="bt-campo"><span>Aberta em <small>(conta quem for contratado a partir desta data)</small></span><input type="date" class="select" name="aberta_em" min="2020-01-01" max="2099-12-31" required value="${esc(ed?.aberta_em ?? hojeIso())}" /></label>
+        <label class="bt-campo bt-vaga-obs"><span>Observação (opcional)</span><input class="select" name="obs" maxlength="160" placeholder="Ex.: reforço para o acabamento de Videiras" value="${esc(ed?.obs ?? "")}" /></label>
+        <div class="bt-docs-acoes"><button type="submit" class="btn btn-primary">${ed ? "Salvar alteração" : "Abrir vaga"}</button><button type="button" class="btn" id="bt-vaga-cancelar">Cancelar</button></div>
+      </form>` : "";
+    return `<div class="card bt-vagas" id="bt-vagas">
+      <div class="section-head" style="margin-bottom:10px;"><h2>Vagas a preencher · ${UGB}</h2>
+        ${tot ? `<span class="chip chip-neutral">${tot} vaga(s) · ${feitas} contratada(s) · faltam ${tot - feitas}</span>` : ""}
+        ${vagaEdit ? "" : `<button type="button" class="btn btn-primary" id="bt-vaga-nova" style="margin-left:auto;">${ic("mais")}Abrir vaga</button>`}</div>
+      ${form}
+      ${grupos.length ? `<div class="table-wrap"><table class="data bt-vagas-tab"><thead><tr><th>Função</th><th class="n">Vagas</th><th class="n">Contratados</th><th class="n">Faltam</th><th>Andamento</th><th class="n" title="Entrevista, verificação de CPF, teste prático ou documentação">Em processo</th><th class="n" title="Aprovados guardados no Banco de Talentos, prontos para chamar">Banco</th><th class="n">Em triagem</th></tr></thead><tbody>
+        ${grupos.map((g) => `<tr class="bt-vaga-linha${g.faltam ? "" : " completa"}" data-vaga-funcao="${g.funcao}" title="Clique para ver os candidatos desta função">
+          <td><b>${esc(T.rotFuncao(g.funcao))}</b>${g.faltam ? "" : ` <span class="bt-vaga-ok">✓ preenchida</span>`}</td>
+          <td class="n">${g.qtd}</td>
+          <td class="n" title="${esc(nomes(g.contratados))}">${g.contratados.length}</td>
+          <td class="n"><b class="bt-vaga-faltam">${g.faltam}</b></td>
+          <td><div class="bt-ader bt-vaga-barra"><i style="width:${g.qtd ? Math.min(100, (g.contratados.length / g.qtd) * 100) : 0}%"></i></div></td>
+          <td class="n" title="${esc(nomes(g.processo))}">${g.processo.length}${g.faltam && g.processo.length < g.faltam ? ` <small class="bt-vaga-pouco" title="Menos gente em processo do que vagas faltando">⚠</small>` : ""}</td>
+          <td class="n" title="${esc(nomes(g.banco))}">${g.banco.length}</td>
+          <td class="n">${g.triagem.length}</td></tr>
+          <tr class="bt-vaga-reqs"><td colspan="8">${g.reqs.map((q) => `<span class="bt-vaga-req">Aberta em ${dataBR(`${q.aberta_em}T12:00:00`)} · ${q.feitas.length}/${q.qtd}${q.obs ? ` · ${esc(q.obs)}` : ""}
+            <button type="button" class="bt-atalho" data-vaga-editar="${q.id}">Editar</button><button type="button" class="bt-atalho" data-vaga-encerrar="${q.id}" title="Tira da conta (vaga cancelada ou já resolvida)">Encerrar</button></span>`).join("")}</td></tr>`).join("")}
+        </tbody></table></div>
+        <p class="footnote" style="margin:8px 0 0;">Contratados: quem foi marcado como contratado nesta obra e nesta função a partir da abertura da vaga. A função é a da ficha do candidato (a da triagem, ou a definida pelo RH).</p>`
+        : vagaEdit ? "" : `<p class="footnote" style="margin:0;">Nenhuma vaga aberta nesta obra. Clique em <b>Abrir vaga</b> e informe quantas pessoas a obra precisa por função: a plataforma conta sozinha quem já foi contratado e quantas faltam.</p>`}
+    </div>`;
+  }
+  function ligarVagas() {
+    document.getElementById("bt-vaga-nova")?.addEventListener("click", () => { vagaEdit = "nova"; render(); document.getElementById("bt-vagas")?.scrollIntoView({ block: "nearest" }); });
+    document.getElementById("bt-vaga-cancelar")?.addEventListener("click", () => { vagaEdit = null; render(); });
+    content.querySelectorAll("[data-vaga-editar]").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); vagaEdit = b.dataset.vagaEditar; render(); document.getElementById("bt-vagas")?.scrollIntoView({ block: "nearest" }); }));
+    content.querySelectorAll("[data-vaga-encerrar]").forEach((b) => b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (!b.classList.contains("confirmar")) { b.classList.add("confirmar"); b.textContent = "Confirmar encerramento"; return; }
+      const v = vagas.lista.find((x) => x.id === b.dataset.vagaEncerrar);
+      salvarVagas((n) => { const x = n.lista.find((y) => y.id === v.id); x.encerrada_em = new Date().toISOString(); x.encerrada_por = session.nome; }, `Vaga de ${esc(T.rotFuncao(v.funcao))} (${v.qtd}, aberta em ${dataBR(`${v.aberta_em}T12:00:00`)}) encerrada.`);
+    }));
+    content.querySelectorAll("[data-vaga-funcao]").forEach((tr) => tr.addEventListener("click", () => { st.funcao = tr.dataset.vagaFuncao; st.etapa = ""; st.fase = ""; render(); document.getElementById("bt-lista")?.scrollIntoView({ behavior: "smooth" }); }));
+    const f = document.getElementById("bt-vaga-form");
+    f?.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const qtd = Math.round(Number(f.qtd.value));
+      if (!(qtd >= 1) || !f.aberta_em.validity.valid || !f.aberta_em.value) { (qtd >= 1 ? f.aberta_em : f.qtd).reportValidity(); return; }
+      const dados = { funcao: f.funcao.value, qtd, aberta_em: f.aberta_em.value, obs: f.obs.value.trim() };
+      const editando = vagaEdit !== "nova" ? vagaEdit : null;
+      f.querySelector("[type=submit]").disabled = true;
+      salvarVagas((n) => {
+        if (editando) Object.assign(n.lista.find((x) => x.id === editando), dados, { alterada_em: new Date().toISOString(), alterada_por: session.nome });
+        else n.lista.push({ id: `${Date.now().toString(36)}-${crypto.getRandomValues(new Uint32Array(1))[0].toString(36)}`, ugb: UGB, ...dados, criada_em: new Date().toISOString(), criada_por: session.nome });
+      }, `✓ Vaga de ${esc(T.rotFuncao(dados.funcao))} ${editando ? "alterada" : `aberta: ${qtd} pessoa(s)`}.`);
+    });
+  }
+  // linha da ficha: como está a vaga da função deste candidato
+  function vagaDaFicha(item) {
+    if (vagasErro || ugbDe(item) !== UGB) return "";
+    const g = contaVagas().find((x) => x.funcao === funcaoDe(item.r)), rot = esc(T.rotFuncao(funcaoDe(item.r)));
+    if (!g) return `<p class="bt-vaga-ficha">Nenhuma vaga aberta de ${rot} nesta obra.</p>`;
+    return `<p class="bt-vaga-ficha${g.faltam ? "" : " completa"}">Vagas de ${rot}: <b>${g.contratados.length} de ${g.qtd}</b> preenchidas · ${g.faltam ? `<b>faltam ${g.faltam}</b>` : "todas preenchidas"} · ${g.processo.length} em processo</p>`;
+  }
+
   // ---------- tela ----------
   function render() {
     if (TELA_DOCS) return telaDocumentos();
@@ -312,6 +429,7 @@
           ${porFuncao.length ? porFuncao.map(({ f, q: n }) => `<button type="button" class="bt-funcao${st.funcao === f.k ? " on" : ""}" data-funcao="${f.k}"><span>${esc(f.rot)}</span><i style="width:${(n / porFuncao[0].q) * 100}%"></i><b>${n}</b></button>`).join("") : `<p class="footnote">Nenhum candidato ativo no período. Divulgue o QR code.</p>`}
         </div>
       </div>
+      ${vagasHtml()}
       <div class="bt-funil">${funil.map((k) => `
         <button type="button" class="bt-etapa${st.etapa === k ? " on" : ""}" data-etapa="${k}" style="--cor:${T.ETAPAS[k].cor}">
           <span>${T.ETAPAS[k].rot}</span><b>${cont[k]}</b><small>${legiveis.length ? `${Math.round((cont[k] / legiveis.length) * 100)}%` : ""}</small></button>`).join("")}</div>
@@ -349,6 +467,7 @@
   }
 
   function ligar() {
+    ligarVagas();
     let tBusca;
     document.getElementById("bt-busca").addEventListener("input", (e) => { clearTimeout(tBusca); tBusca = setTimeout(() => { st.busca = e.target.value; render(); const b = document.getElementById("bt-busca"); b.focus(); b.setSelectionRange(b.value.length, b.value.length); }, 250); });
     document.getElementById("bt-funcao").addEventListener("change", (e) => { st.funcao = e.target.value; render(); });
@@ -374,7 +493,7 @@
     }));
     content.querySelectorAll("[data-etapa-painel]").forEach((tr) => tr.addEventListener("click", () => { st.etapa = tr.dataset.etapaPainel; st.fase = ""; render(); document.getElementById("bt-lista")?.scrollIntoView({ behavior: "smooth" }); }));
     document.getElementById("bt-banco").addEventListener("click", () => { st.etapa = st.etapa === "banco" ? "" : "banco"; st.fase = ""; render(); if (st.etapa) document.getElementById("bt-lista")?.scrollIntoView({ behavior: "smooth" }); });
-    document.getElementById("bt-recarregar").addEventListener("click", () => { recebidos.clear(); carregar(); });
+    document.getElementById("bt-recarregar").addEventListener("click", () => { recebidos.clear(); vagaEdit = null; carregar(); });
     document.getElementById("bt-qr").addEventListener("click", mostrarQr);
     document.getElementById("bt-checklist").addEventListener("click", mostrarChecklist);
     content.querySelectorAll("[data-etapa]").forEach((b) => b.addEventListener("click", () => { st.etapa = st.etapa === b.dataset.etapa ? "" : b.dataset.etapa; st.fase = ""; render(); }));
@@ -784,7 +903,7 @@
     modal.querySelectorAll("[data-ficha]").forEach((b) => { b.onclick = () => abrirFicha(b.dataset.ficha); });
   }
   function ligarPedidoDocs(item) {
-    if (item.r.docs_link) {
+    if (item.r.docs_link && document.getElementById("bt-rec-atualizar")) {
       mostrarRecebidos(item);
       document.getElementById("bt-rec-atualizar").onclick = () => { recebidos.delete(item.id); mostrarRecebidos(item); };
     }
@@ -940,11 +1059,86 @@
       <ul>${h.map((x) => `<li><b>${dataBR(x.em)}</b> · ${esc(x.obs || T.ETAPAS[x.etapa]?.rot || x.etapa)}${x.por ? ` <small>(${esc(x.por)})</small>` : ""}</li>`).join("")}</ul></div>`;
   }
 
+  // ---------- ficha por etapa (pedido de 11/12) ----------
+  // Cada etapa é um módulo: a ficha abre na etapa em que o candidato está e só
+  // mostra o que se faz nela. As etapas já concluídas ficam nas abas, para
+  // consulta; as que ainda não chegaram não abrem.
+  const ABAS = [["triagem", "Triagem"], ["entrevista", "Entrevista"], ["verificacao", "Verificação de CPF"], ["teste", "Teste prático"], ["documentacao", "Documentação"]];
+  const ABA_DA_ETAPA = { triagem: "triagem", liberado: "triagem", entrevista: "entrevista", verificacao: "verificacao", teste: "teste", banco: "teste", aprovado: "documentacao", documentacao: "documentacao", contratado: "documentacao" };
+  function abaAtual(item) {
+    const r = item.r, e = T.etapaAtual(r);
+    if (e === "bloqueado") return r.status?.motivo_bloqueio === "cpf" ? "verificacao" : "entrevista";
+    if (e === "eliminado") return "teste";
+    if (e === "desistiu") return ABA_DA_ETAPA[r.desistencia?.etapa] ?? "triagem";
+    return ABA_DA_ETAPA[e] ?? "triagem";
+  }
+  const ordemAba = (k) => ABAS.findIndex(([a]) => a === k);
+  const abaDe = (item) => { const k = abaSel.get(item.id); return k && ordemAba(k) <= ordemAba(abaAtual(item)) ? k : abaAtual(item); };
+  function abasHtml(item, aba) {
+    const atual = ordemAba(abaAtual(item));
+    return `<nav class="bt-abas" aria-label="Etapas do processo">${ABAS.map(([k, rot], i) => `<button type="button" class="bt-aba${i < atual ? " feita" : i === atual ? " atual" : ""}" data-aba="${k}"${i > atual ? ` disabled title="O candidato ainda não chegou nesta etapa"` : ""} aria-pressed="${k === aba}">
+      <span class="bt-aba-n">${i < atual ? "✓" : i + 1}</span><span class="bt-aba-rot">${rot}</span></button>`).join("")}</nav>`;
+  }
+  // o que cada etapa mostra; o "Próximo passo" (ações) vem antes, só na etapa atual
+  function conteudoAba(item, aba, ac) {
+    const r = item.r, s = r.status || {}, atual = aba === abaAtual(item), e = etapaVista(item);
+    const botaoEnt = e === "eliminado" ? "" : `<button type="button" class="btn" id="bt-ent-fazer">${ic("conversa")}${r.entrevista ? "Ver ou editar a entrevista" : "Fazer entrevista (FORM 124)"}</button>`;
+    if (aba === "triagem") return (atual ? entrevistaHtml(item, true, ac) || botaoEnt : "") + triagemSec(item) + setorSec(item) + curriculoSec(item) + deslocamentoHtml(item);
+    if (aba === "entrevista") {
+      const reprovou = T.etapaAtual(r) === "bloqueado" && s.motivo_bloqueio !== "cpf";
+      const resumo = atual && !reprovou ? "" : `<section><h4>Entrevista</h4><div class="bt-grade">
+          <span>Data</span><b>${s.entrevista_em ? dataHoraBR(s.entrevista_em) : "não registrada"}</b>
+          ${s.entrevista_local ? `<span>Local</span><b>${esc(s.entrevista_local)}</b>` : ""}
+          <span>Resultado</span><b>${reprovou ? "Reprovado na entrevista" : "Aprovado na entrevista"}${r.entrevista?.resultado ? ` · ${esc(r.entrevista.resultado)}` : ""}</b>
+        </div></section>`;
+      return resumo + (entrevistaHtml(item, true, ac) || entrevistaHtml(item, false) || botaoEnt) + curriculoSec(item);
+    }
+    if (aba === "verificacao") return r.verificacao || atual ? verificacaoHtml(item, ac) : `<p class="footnote">A verificação de CPF não precisou ser refeita: o CPF já tinha sido verificado há menos de 90 dias.</p>`;
+    if (aba === "teste") {
+      const et = T.etapaAtual(r);
+      if (atual && et === "teste") return "";
+      return `<section><h4>Teste prático</h4><div class="bt-grade">
+        <span>Data</span><b>${s.teste_em ? dataHoraBR(s.teste_em) : "não registrada"}</b>
+        ${s.teste_local ? `<span>Local</span><b>${esc(s.teste_local)}</b>` : ""}
+        <span>Resultado</span><b>${et === "eliminado" ? "Reprovado no teste prático" : et === "desistiu" && aba === abaAtual(item) ? "Não concluído: o candidato desistiu" : "Aprovado no teste prático"}</b></div></section>`;
+    }
+    return pedidoDocsHtml(item) + docsHtml(item) + setorSec(item) + deslocamentoHtml(item);
+  }
+
+  // partes da ficha usadas por mais de uma etapa
+  const triagemSec = (item) => { const r = item.r, f = funcaoDe(r); return `
+        <section><h4>Triagem</h4>
+          <div class="bt-triagem">${(r.triagem?.ranking || []).map((x, i) => `
+            <div class="bt-tri${x.k === f ? " on" : ""}"><div class="bt-tri-cab"><b>${i + 1}. ${esc(x.rot)}</b><span>${x.pontos}%</span></div>
+              <div class="bt-ader"><i style="width:${x.pontos}%; background:${x.pontos >= 60 ? "#2E9E5B" : x.pontos >= 35 ? "#E8B33A" : "#D64545"}"></i></div>
+              <small>${esc(x.motivos.join(" · ") || "sem indícios no currículo")}</small></div>`).join("")}</div>
+          <div class="bt-linha-acao">
+            <label class="bt-campo" style="flex:1;"><span>Função para este candidato</span><select class="select" id="bt-funcao-def">${T.FUNCOES.map((x) => `<option value="${x.k}"${x.k === f ? " selected" : ""}>${esc(x.rot)} · ${T.vinculoDaFuncao(x.k)}${x.k === r.triagem?.sugerida ? " (sugerida)" : ""}</option>`).join("")}</select></label>
+            <button type="button" class="btn" id="bt-refazer" title="Recalcula com as regras atuais">Refazer triagem</button>
+          </div>
+        </section>`; };
+  const setorSec = (item) => { const r = item.r; return `
+        <section><h4>Setor e obra</h4>
+          <div class="bt-setores" role="group" aria-label="Direto ou indireto" style="margin-bottom:8px;">${T.VINCULOS.map((v) => `<button type="button" data-vinculo="${v}" aria-pressed="${vinculoDe(r) === v}">${v}</button>`).join("")}</div>
+          <div class="bt-setores" role="group" aria-label="Setor">${T.SETORES.map((s) => `<button type="button" data-setor="${s}" aria-pressed="${r.setor === s}">${s}</button>`).join("")}</div>
+          ${r.setor ? "" : `<p class="footnote" style="margin:6px 0 0;">Escolha o setor deste candidato.</p>`}
+          <label class="bt-campo" style="margin:12px 0 0;"><span>Obra (UGB)</span><select class="select" id="bt-ugb">${window.UGBS.map((u) => `<option value="${u.chave}"${u.chave === ugbDe(item) ? " selected" : ""}>${u.chave}</option>`).join("")}</select></label>
+        </section>`; };
+  const curriculoSec = (item) => { const r = item.r, c = r.cand; return `
+        <section><h4>Currículo</h4>
+          ${Object.keys(c.experiencias || {}).length ? `<ul class="bt-exp">${Object.entries(c.experiencias).map(([k, v]) => `<li><b>${esc(T.rotFuncao(k))}</b> · ${esc(T.EXP.find((e) => e.k === v)?.rot ?? "")}</li>`).join("")}</ul>` : ""}
+          ${r.texto_cv?.trim() ? `<details class="bt-cvtexto"><summary>Texto lido do currículo (base da triagem)</summary><p class="bt-texto">${esc(r.texto_cv.trim().slice(0, 4000))}</p></details>` : `<p class="footnote">${r.arquivo?.tipo?.startsWith("image/") ? "Currículo em foto: a triagem ainda não leu o texto." : "Sem texto legível no currículo."}</p>`}
+          ${item.tem_cv && r.arquivo?.tipo?.startsWith("image/") ? `<button type="button" class="btn${r.texto_cv?.trim() ? "" : " btn-primary"}" id="bt-ocr" style="margin-bottom:8px;">${r.texto_cv?.trim() ? "Ler a foto de novo" : "Ler texto da foto e refazer a triagem"}</button>` : ""}
+          ${c.experiencia_texto ? `<p class="bt-texto">${esc(c.experiencia_texto)}</p>` : ""}
+          ${c.cursos?.length ? `<div class="bt-cursos">${c.cursos.map((x) => `<span>${esc(x)}</span>`).join("")}</div>` : ""}
+          ${item.tem_cv ? `<button type="button" class="btn" id="bt-cv">${ic("arquivo")}Abrir currículo (${esc(r.arquivo?.tipo === "application/pdf" ? "PDF" : "foto")})</button>` : `<p class="footnote">Sem arquivo de currículo.</p>`}
+        </section>`; };
+
   function abrirFicha(id) {
     const item = itens.find((x) => x.id === id);
     if (!item || item.ilegivel) { aberto = null; return; }
     aberto = id;
-    const r = item.r, c = r.cand, ac = acoesDe(item), rs = restricao(item), f = funcaoDe(r);
+    const r = item.r, c = r.cand, ac = acoesDe(item), rs = restricao(item), aba = abaDe(item);
     const zap = String(c.telefone).replace(/\D/g, "");
     const modal = document.getElementById("bt-modal");
     const rolagem = modal.querySelector(".bt-ficha")?.scrollTop ?? 0;
@@ -959,14 +1153,14 @@
         ${(() => { const oo = outrasObras(item); return oo.length ? `<div class="bt-aviso-ficha ruim" role="status">⚠ Esta pessoa também está em processo em outra obra da região: ${esc(textoOutras(oo))}. Combine com a outra obra antes de avançar.</div>` : ""; })()}
         ${ac.bloqueio || rs.outros > 0 ? `<div class="bt-alerta">${ac.bloqueio ? `${esc(ac.bloqueio)}` : ""}${rs.outros > 0 ? `<div>⚠ Esta pessoa tem ${rs.outros} outro(s) envio(s) no banco (mesmo CPF, telefone ou e-mail).</div>` : ""}</div>` : ""}
         ${avisoFicha ? `<div class="bt-aviso-ficha${avisoFicha.startsWith("⚠") ? " ruim" : ""}" role="status">${avisoFicha}</div>` : ""}
-        <section class="bt-acoes bt-passo" style="--cor:${T.ETAPAS[etapaVista(item)]?.cor}"><h4>Próximo passo · ${esc(T.ETAPAS[etapaVista(item)]?.rot)}</h4>
+        ${abasHtml(item, aba)}
+        ${aba === abaAtual(item) ? `<section class="bt-acoes bt-passo" style="--cor:${T.ETAPAS[etapaVista(item)]?.cor}"><h4>Próximo passo · ${esc(T.ETAPAS[etapaVista(item)]?.rot)}</h4>
+          ${["triagem", "teste", "documentacao"].includes(aba) ? vagaDaFicha(item) : ""}
           ${ac.aviso ? `<p class="bt-aviso">${esc(ac.aviso)}</p>` : ""}
           ${ac.botoes.length ? `${ac.extra ?? ""}<label class="bt-campo"><span>Observação (opcional)</span><textarea class="select" id="bt-obs" rows="2"></textarea></label>
             <div class="bt-botoes">${ac.botoes.map(([k, rot, tom]) => `<button type="button" class="bt-acao bt-${tom}" data-acao="${k}">${esc(rot)}</button>`).join("")}</div>` : `<p class="footnote">${etapaVista(item) === "contratado" ? "Candidato contratado." : ac.aviso ? "" : "Nenhuma ação disponível nesta etapa."}</p>`}
-        </section>
-        ${entrevistaHtml(item, true, ac) || (etapaVista(item) === "eliminado" ? "" : `<button type="button" class="btn" id="bt-ent-fazer">${ic("conversa")}${r.entrevista ? "Ver ou editar a entrevista" : "Fazer entrevista (FORM 124)"}</button>`)}
-        ${etapaVista(item) === "verificacao" ? verificacaoHtml(item, ac) : ""}
-        ${etapaVista(item) === "documentacao" ? pedidoDocsHtml(item) + docsHtml(item) : ""}
+        </section>` : `<p class="bt-aba-nota">Etapa já concluída: aqui é só consulta. <button type="button" class="bt-atalho" data-aba="${abaAtual(item)}">Voltar para a etapa atual (${esc(ABAS.find(([k]) => k === abaAtual(item))[1])})</button></p>`}
+        ${conteudoAba(item, aba, ac)}
         <section><h4>Contato</h4>
           <div class="bt-grade">
             <span>WhatsApp</span><b>${esc(c.telefone)} ${zap.length >= 10 ? `<a href="https://wa.me/55${zap.replace(/^55/, "")}" target="_blank" rel="noopener">abrir conversa</a>` : ""}</b>
@@ -979,50 +1173,29 @@
             <span>Enviado</span><b>${dataHoraBR(item.criado_em)} · ${esc(r.origem)}</b>
           </div>
         </section>
-        <section><h4>Triagem</h4>
-          <div class="bt-triagem">${(r.triagem?.ranking || []).map((x, i) => `
-            <div class="bt-tri${x.k === f ? " on" : ""}"><div class="bt-tri-cab"><b>${i + 1}. ${esc(x.rot)}</b><span>${x.pontos}%</span></div>
-              <div class="bt-ader"><i style="width:${x.pontos}%; background:${x.pontos >= 60 ? "#2E9E5B" : x.pontos >= 35 ? "#E8B33A" : "#D64545"}"></i></div>
-              <small>${esc(x.motivos.join(" · ") || "sem indícios no currículo")}</small></div>`).join("")}</div>
-          <div class="bt-linha-acao">
-            <label class="bt-campo" style="flex:1;"><span>Função para este candidato</span><select class="select" id="bt-funcao-def">${T.FUNCOES.map((x) => `<option value="${x.k}"${x.k === f ? " selected" : ""}>${esc(x.rot)} · ${T.vinculoDaFuncao(x.k)}${x.k === r.triagem?.sugerida ? " (sugerida)" : ""}</option>`).join("")}</select></label>
-            <button type="button" class="btn" id="bt-refazer" title="Recalcula com as regras atuais">Refazer triagem</button>
-          </div>
-        </section>
-        <section><h4>Setor e obra</h4>
-          <div class="bt-setores" role="group" aria-label="Direto ou indireto" style="margin-bottom:8px;">${T.VINCULOS.map((v) => `<button type="button" data-vinculo="${v}" aria-pressed="${vinculoDe(r) === v}">${v}</button>`).join("")}</div>
-          <div class="bt-setores" role="group" aria-label="Setor">${T.SETORES.map((s) => `<button type="button" data-setor="${s}" aria-pressed="${r.setor === s}">${s}</button>`).join("")}</div>
-          ${r.setor ? "" : `<p class="footnote" style="margin:6px 0 0;">Escolha o setor deste candidato.</p>`}
-          <label class="bt-campo" style="margin:12px 0 0;"><span>Obra (UGB)</span><select class="select" id="bt-ugb">${window.UGBS.map((u) => `<option value="${u.chave}"${u.chave === ugbDe(item) ? " selected" : ""}>${u.chave}</option>`).join("")}</select></label>
-        </section>
-        <section><h4>Currículo</h4>
-          ${Object.keys(c.experiencias || {}).length ? `<ul class="bt-exp">${Object.entries(c.experiencias).map(([k, v]) => `<li><b>${esc(T.rotFuncao(k))}</b> · ${esc(T.EXP.find((e) => e.k === v)?.rot ?? "")}</li>`).join("")}</ul>` : ""}
-          ${r.texto_cv?.trim() ? `<details class="bt-cvtexto"><summary>Texto lido do currículo (base da triagem)</summary><p class="bt-texto">${esc(r.texto_cv.trim().slice(0, 4000))}</p></details>` : `<p class="footnote">${r.arquivo?.tipo?.startsWith("image/") ? "Currículo em foto: a triagem ainda não leu o texto." : "Sem texto legível no currículo."}</p>`}
-          ${item.tem_cv && r.arquivo?.tipo?.startsWith("image/") ? `<button type="button" class="btn${r.texto_cv?.trim() ? "" : " btn-primary"}" id="bt-ocr" style="margin-bottom:8px;">${r.texto_cv?.trim() ? "Ler a foto de novo" : "Ler texto da foto e refazer a triagem"}</button>` : ""}
-          ${c.experiencia_texto ? `<p class="bt-texto">${esc(c.experiencia_texto)}</p>` : ""}
-          ${c.cursos?.length ? `<div class="bt-cursos">${c.cursos.map((x) => `<span>${esc(x)}</span>`).join("")}</div>` : ""}
-          ${item.tem_cv ? `<button type="button" class="btn" id="bt-cv">${ic("arquivo")}Abrir currículo (${esc(r.arquivo?.tipo === "application/pdf" ? "PDF" : "foto")})</button>` : `<p class="footnote">Sem arquivo de currículo.</p>`}
-        </section>
-        ${deslocamentoHtml(item)}
-        ${["eliminado", "verificacao"].includes(etapaVista(item)) || !r.verificacao ? "" : verificacaoHtml(item)}
-        ${entrevistaHtml(item, false)}
-        ${["eliminado", "documentacao"].includes(etapaVista(item)) ? "" : pedidoDocsHtml(item) + docsHtml(item)}
-        <section class="bt-acoes"><h4>Histórico do processo</h4>
+        <section class="bt-acoes"><details class="bt-hist-det"${r.desistencia && T.etapaAtual(r) === "desistiu" ? " open" : ""}><summary><h4>Histórico do processo</h4><span class="bt-docs-resumo">${(r.status?.historico || []).length} registro(s) · desistência</span></summary>
           ${r.desistencia && T.etapaAtual(r) === "desistiu" ? `<div class="bt-desist-info"><b>Desistiu em ${dataBR(`${r.desistencia.em}T12:00:00`)}</b> · etapa ${esc(T.ETAPAS[r.desistencia.etapa]?.rot ?? r.desistencia.etapa)}<br>Motivo: ${esc(r.desistencia.motivo)}${r.desistencia.obs ? `<small>${esc(r.desistencia.obs)}</small>` : ""}</div>` : ""}
           ${desistenciaHtml(item)}
           ${entrevistasHtml(r)}
           <ol class="bt-hist">${[...(r.status?.historico || [])].reverse().map((h) => `<li><span class="bt-hist-dot" style="background:${T.ETAPAS[h.etapa]?.cor ?? "#999"}"></span><div><b>${esc(T.ETAPAS[h.etapa]?.rot ?? h.etapa)}</b> · ${dataHoraBR(h.em)}${h.por ? ` · ${esc(h.por)}` : ""}${h.obs ? `<small>${esc(h.obs)}</small>` : ""}</div></li>`).join("")}</ol>
-        </section>
+        </details></section>
         <section><button type="button" class="bt-excluir" id="bt-excluir">Excluir candidato e currículo (LGPD)</button></section>
       </aside>`;
     if (rolagem) modal.querySelector(".bt-ficha").scrollTop = rolagem;
-    const fechar = () => { aberto = null; entAberta.delete(id); passoDig.delete(id); modal.innerHTML = ""; document.removeEventListener("keydown", tecla); };
+    const fechar = () => { aberto = null; entAberta.delete(id); passoDig.delete(id); abaSel.delete(id); modal.innerHTML = ""; document.removeEventListener("keydown", tecla); };
     const tecla = (e) => { if (e.key === "Escape") fechar(); };
     document.addEventListener("keydown", tecla);
     document.getElementById("bt-fechar").onclick = fechar;
     document.getElementById("bt-fundo").onclick = fechar;
-    document.getElementById("bt-funcao-def").onchange = (e) => salvar(item, (n) => { n.funcao_definida = e.target.value === n.triagem?.sugerida ? null : e.target.value; }, `Função definida: ${T.rotFuncao(e.target.value)}`);
-    document.getElementById("bt-refazer").onclick = () => salvar(item, (n) => { n.triagem = T.triar(n.cand, n.texto_cv); }, "Triagem refeita");
+    modal.querySelectorAll("[data-aba]").forEach((b) => b.addEventListener("click", () => {
+      if (b.dataset.aba === abaAtual(item)) abaSel.delete(id); else abaSel.set(id, b.dataset.aba);
+      document.removeEventListener("keydown", tecla);
+      abrirFicha(id);
+      const fi = modal.querySelector(".bt-ficha"), nav = fi?.querySelector(".bt-abas");
+      if (fi && nav) fi.scrollTop = Math.max(0, nav.offsetTop - 12);
+    }));
+    document.getElementById("bt-funcao-def")?.addEventListener("change", (e) => salvar(item, (n) => { n.funcao_definida = e.target.value === n.triagem?.sugerida ? null : e.target.value; }, `Função definida: ${T.rotFuncao(e.target.value)}`));
+    document.getElementById("bt-refazer")?.addEventListener("click", () => salvar(item, (n) => { n.triagem = T.triar(n.cand, n.texto_cv); }, "Triagem refeita"));
     document.getElementById("bt-cv")?.addEventListener("click", () => abrirCv(item));
     document.getElementById("bt-ocr")?.addEventListener("click", () => lerFoto(item));
     avisoFicha = "";
@@ -1030,7 +1203,8 @@
     modal.querySelectorAll("[data-acao]").forEach((b) => b.addEventListener("click", () => acao(item, b.dataset.acao)));
     modal.querySelectorAll("[data-vinculo]").forEach((b) => b.addEventListener("click", () => { if (b.dataset.vinculo !== vinculoDe(r)) salvar(item, (n) => { n.vinculo = b.dataset.vinculo; }, `Mão de obra: ${b.dataset.vinculo}`); }));
     modal.querySelectorAll("[data-setor]").forEach((b) => b.addEventListener("click", () => { const s = b.dataset.setor === r.setor ? "" : b.dataset.setor; salvar(item, (n) => { n.setor = s; }, s ? `Setor: ${s}` : "Setor removido"); }));
-    document.getElementById("bt-ugb").onchange = (e) => { const de = ugbDe(item), para = e.target.value; salvar(item, (n) => { n.ugb = para; }, `Obra: ${de} → ${para}`, () => { aberto = null; msg = `${esc(c.nome)} foi para a obra ${esc(para)}.`; }); };
+    const ugbSel = document.getElementById("bt-ugb");
+    if (ugbSel) ugbSel.onchange = (e) => { const de = ugbDe(item), para = e.target.value; salvar(item, (n) => { n.ugb = para; }, `Obra: ${de} → ${para}`, () => { aberto = null; msg = `${esc(c.nome)} foi para a obra ${esc(para)}.`; }); };
     document.getElementById("bt-ent-fazer")?.addEventListener("click", () => { entAberta.add(id); abrirFicha(id); });
     ligarConvite(item);
     ligarEntrevista(item);
