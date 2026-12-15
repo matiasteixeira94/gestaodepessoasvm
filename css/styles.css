@@ -1674,3 +1674,17 @@ button.bt-mes:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .bt-f47-ler { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 12px; }
 .bt-f47-ler .footnote { flex: 1 1 260px; margin: 0; }
 .bt-tag.bt-tag-doc { color: #1F5A99; }
+
+/* solicitações de vaga por setor (15/12) */
+.bt-setores-vaga { margin-bottom: 14px; }
+.bt-sv-grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.bt-sv { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border: 1px solid var(--line, #e5ddd0); border-radius: 12px; }
+.bt-sv > span { font-size: 11.5px; font-weight: 700; letter-spacing: .04em; color: var(--accent); }
+.bt-sv.on { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent); }
+.bt-sv.vazio { opacity: .6; }
+.bt-sv-num { align-self: flex-start; font: 700 30px/1.1 var(--font-display); background: none; border: 0; padding: 0; color: inherit; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 4px; }
+.bt-sv-num:disabled { cursor: default; text-decoration: none; }
+.bt-sv small { font-size: 11.5px; opacity: .8; }
+.bt-sv-det { margin-top: 12px; }
+.bt-sv-det ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; }
+.bt-sv-det li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }

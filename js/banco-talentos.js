@@ -305,6 +305,7 @@
 
     content.innerHTML = `
       ${msg ? `<div class="card bt-msg">${msg}</div>` : ""}
+      ${setoresVagaHtml()}
       <div class="card bt-periodo">
         <b>Data de envio</b>
         <label>de <input type="date" class="select" id="bt-de" value="${esc(st.de)}" /></label>
@@ -402,6 +403,8 @@
     document.getElementById("bt-checklist").addEventListener("click", mostrarChecklist);
     document.getElementById("bt-importar").addEventListener("click", importarEliminados);
     ligarVagas();
+    content.querySelectorAll("[data-setor-vaga]").forEach((b) => b.addEventListener("click", () => { const k = b.dataset.setorVaga; setorVagaAberto = setorVagaAberto === k ? null : k; render(); }));
+    content.querySelectorAll("[data-setor-funcao]").forEach((b) => b.addEventListener("click", () => { st.funcao = b.dataset.setorFuncao; st.etapa = ""; st.fase = ""; render(); document.getElementById("bt-lista")?.scrollIntoView({ behavior: "smooth" }); }));
     content.querySelectorAll("[data-etapa]").forEach((b) => b.addEventListener("click", () => { st.etapa = st.etapa === b.dataset.etapa ? "" : b.dataset.etapa; st.fase = ""; render(); }));
     content.querySelectorAll("[data-funcao]").forEach((b) => b.addEventListener("click", () => { st.funcao = st.funcao === b.dataset.funcao ? "" : b.dataset.funcao; render(); }));
     content.querySelectorAll(".bt-pessoa, .bt-mov-nome").forEach((b) => b.addEventListener("click", () => abrirFicha(b.dataset.id)));
@@ -466,6 +469,7 @@
     const ed = vagaEdit && vagaEdit !== "nova" ? vagas.lista.find((v) => v.id === vagaEdit) : null;
     const form = vagaEdit ? `<form class="bt-vaga-form" id="bt-vaga-form" autocomplete="off">
         <label class="bt-campo"><span>Função</span><select class="select" name="funcao" required>${T.FUNCOES.map((f) => `<option value="${f.k}"${(ed?.funcao ?? st.funcao) === f.k ? " selected" : ""}>${esc(f.rot)} (${T.vinculoDaFuncao(f.k)})</option>`).join("")}</select></label>
+        <label class="bt-campo"><span>Setor que solicitou</span><select class="select" name="setor" required><option value="">Escolha…</option>${T.SETORES.map((x) => `<option${(ed?.setor ?? st.setor) === x ? " selected" : ""}>${x}</option>`).join("")}</select></label>
         <label class="bt-campo"><span>Quantas pessoas</span><input type="number" class="select" name="qtd" min="1" max="500" step="1" inputmode="numeric" required value="${esc(ed?.qtd ?? "")}" /></label>
         <label class="bt-campo"><span>Aberta em <small>(conta quem for contratado a partir desta data)</small></span><input type="date" class="select" name="aberta_em" min="2020-01-01" max="2099-12-31" required value="${esc(ed?.aberta_em ?? hojeIso())}" /></label>
         <label class="bt-campo bt-vaga-obs"><span>Observação (opcional)</span><input class="select" name="obs" maxlength="160" placeholder="Ex.: reforço para o acabamento de Videiras" value="${esc(ed?.obs ?? "")}" /></label>
@@ -486,7 +490,7 @@
           <td class="n" title="${esc(nomes(g.processo))}">${g.processo.length}${g.faltam && g.processo.length < g.faltam ? ` <small class="bt-vaga-pouco" title="Menos gente em processo do que vagas faltando">⚠</small>` : ""}</td>
           <td class="n" title="${esc(nomes(g.banco))}">${g.banco.length}</td>
           <td class="n">${g.triagem.length}</td></tr>
-          <tr class="bt-vaga-reqs"><td colspan="8">${g.reqs.map((q) => `<span class="bt-vaga-req">Aberta em ${dataBR(`${q.aberta_em}T12:00:00`)} · ${q.feitas.length}/${q.qtd}${q.obs ? ` · ${esc(q.obs)}` : ""}
+          <tr class="bt-vaga-reqs"><td colspan="8">${g.reqs.map((q) => `<span class="bt-vaga-req">${q.setor ? `<span class="bt-setor">${esc(q.setor)}</span>` : ""}Aberta em ${dataBR(`${q.aberta_em}T12:00:00`)} · ${q.feitas.length}/${q.qtd}${q.obs ? ` · ${esc(q.obs)}` : ""}
             <button type="button" class="bt-atalho" data-vaga-editar="${q.id}">Editar</button><button type="button" class="bt-atalho" data-vaga-encerrar="${q.id}" title="Tira da conta (vaga cancelada ou já resolvida)">Encerrar</button></span>`).join("")}</td></tr>`).join("")}
         </tbody></table></div>
         <p class="footnote" style="margin:8px 0 0;">Contratados: quem foi marcado como contratado nesta obra e nesta função a partir da abertura da vaga. A função é a da ficha do candidato (a da triagem, ou a definida pelo RH).</p>`
@@ -508,8 +512,9 @@
     f?.addEventListener("submit", (ev) => {
       ev.preventDefault();
       const qtd = Math.round(Number(f.qtd.value));
+      if (!f.setor.value) { f.setor.reportValidity(); return; }
       if (!(qtd >= 1) || !f.aberta_em.validity.valid || !f.aberta_em.value) { (qtd >= 1 ? f.aberta_em : f.qtd).reportValidity(); return; }
-      const dados = { funcao: f.funcao.value, qtd, aberta_em: f.aberta_em.value, obs: f.obs.value.trim() };
+      const dados = { funcao: f.funcao.value, setor: f.setor.value, qtd, aberta_em: f.aberta_em.value, obs: f.obs.value.trim() };
       const editando = vagaEdit !== "nova" ? vagaEdit : null;
       f.querySelector("[type=submit]").disabled = true;
       salvarVagas((n) => {
@@ -517,6 +522,32 @@
         else n.lista.push({ id: `${Date.now().toString(36)}-${crypto.getRandomValues(new Uint32Array(1))[0].toString(36)}`, ugb: UGB, ...dados, criada_em: new Date().toISOString(), criada_por: session.nome });
       }, `✓ Vaga de ${esc(T.rotFuncao(dados.funcao))} ${editando ? "alterada" : `aberta: ${qtd} pessoa(s)`}.`);
     });
+  }
+  // ---------- solicitações de vaga por setor (pedido de 15/12) ----------
+  // Cartão no topo: quantas pessoas cada setor pediu (vagas abertas da obra); clicar no
+  // número mostra as funções pedidas, com contratados e quantas faltam.
+  let setorVagaAberto = null;
+  function setoresVagaHtml() {
+    if (vagasErro) return "";
+    const reqs = contaVagas().flatMap((g) => g.reqs);
+    const setores = [...T.SETORES, ...(reqs.some((q) => !q.setor) ? ["Sem setor"] : [])];
+    const de = (k) => reqs.filter((q) => (q.setor || "Sem setor") === k);
+    const total = reqs.reduce((s, q) => s + q.qtd, 0);
+    const blocos = setores.map((k) => {
+      const l = de(k), pessoas = l.reduce((s, q) => s + q.qtd, 0), feitas = l.reduce((s, q) => s + q.feitas.length, 0);
+      return `<div class="bt-sv${setorVagaAberto === k ? " on" : ""}${pessoas ? "" : " vazio"}"><span>${esc(k)}</span>
+        <button type="button" class="bt-sv-num" data-setor-vaga="${esc(k)}" aria-expanded="${setorVagaAberto === k}"${pessoas ? "" : " disabled"} title="Ver as funções solicitadas">${pessoas}</button>
+        <small>${l.length ? `${l.length} solicitação(ões) · ${pessoas - feitas ? `faltam ${pessoas - feitas}` : "todas preenchidas"}` : "nenhuma solicitação"}</small></div>`;
+    }).join("");
+    let detalhe = "";
+    if (setorVagaAberto && de(setorVagaAberto).length) {
+      const porF = new Map();
+      de(setorVagaAberto).forEach((q) => { const g = porF.get(q.funcao) ?? { qtd: 0, feitas: 0, n: 0 }; g.qtd += q.qtd; g.feitas += q.feitas.length; g.n++; porF.set(q.funcao, g); });
+      detalhe = `<div class="bt-sv-det"><div class="bt-docs-grupo">Funções solicitadas · ${esc(setorVagaAberto)}</div><ul>${[...porF].sort((a, b) => b[1].qtd - a[1].qtd).map(([f, g]) => `<li><button type="button" class="bt-atalho" data-setor-funcao="${f}" title="Ver os candidatos desta função">${esc(T.rotFuncao(f))}</button> ${flagFuncao(f)} <b>${g.qtd}</b> pessoa(s) · ${g.feitas} contratada(s) · <b class="bt-vaga-faltam">faltam ${Math.max(0, g.qtd - g.feitas)}</b></li>`).join("")}</ul></div>`;
+    }
+    return `<div class="card bt-setores-vaga"><div class="section-head" style="margin-bottom:10px;"><h2>Solicitações de vaga por setor · ${UGB}</h2><span class="chip chip-neutral">${total} pessoa(s) solicitada(s)</span></div>
+      <div class="bt-sv-grade">${blocos}</div>${detalhe}
+      ${reqs.length ? "" : `<p class="footnote" style="margin:8px 0 0;">Nenhuma vaga aberta. Abra em <b>Vagas a preencher</b>, mais abaixo, informando o setor que pediu.</p>`}</div>`;
   }
   // linha da ficha: como está a vaga da função deste candidato
   function vagaDaFicha(item) {
