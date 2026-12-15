@@ -7,6 +7,8 @@ const GP = (() => {
   const THEME_KEY = "gp_theme";
   const UGB_KEY = "gp_ugb"; // obra escolhida em selecionar-obra.html (lista em js/ugbs.js)
   const IDLE_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutos sem interação → desloga sozinho
+  // ?ugb=CA-01 no endereço já escolhe a obra (link do menu do Gestão Industrial, pedido de 15/12)
+  { const u = new URLSearchParams(location.search).get("ugb"); if (u && window.UGBS?.some((x) => x.chave === u)) localStorage.setItem(UGB_KEY, u); }
 
   const LOGO_MARK_SVG = `<svg class="logomark" viewBox="16 0 84 172" role="img" aria-label="Viana e Moura Construções">
     <line x1="36" y1="48" x2="36" y2="60"/>
