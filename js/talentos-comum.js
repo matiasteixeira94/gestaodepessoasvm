@@ -292,7 +292,7 @@ window.TALENTOS = (() => {
   // ---------- status do processo seletivo ----------
   // triagem -> entrevista -> verificação de CPF -> teste -> documentação -> contratado
   // ("aprovado" deixou de ser etapa em 08/12: ficha que ainda está nela conta como documentação)
-  // reprovado na verificação de CPF ou na entrevista -> bloqueado por 6 meses
+  // reprovado na verificação de CPF -> bloqueado por 6 meses; reprovado na entrevista -> eliminado (15/12)
   // reprovado no teste prático -> eliminado (não participa mais)
   // aprovado sem vaga agora -> "Aprovado – Banco de Talentos" (pode ser chamado depois)
   // qualquer etapa em aberto -> "Desistiu" (data, motivo, etapa, observações)
@@ -436,7 +436,9 @@ window.TALENTOS = (() => {
   // "10h", "7h30"
   const horaCurta = (hhmm) => { const [h, m] = String(hhmm || "").split(":"); return h ? `${Number(h)}h${m && m !== "00" ? m : ""}` : ""; };
   // Etapa mostrada: bloqueio vencido vira "liberado".
-  const etapaAtual = (r) => (r.status?.etapa === "aprovado" ? "documentacao" : r.status?.etapa === "verificacao" && !r.status.entrevista_ok ? "entrevista" /* ordem antiga: CPF vinha antes */ : r.status?.etapa === "bloqueado" && r.status.bloqueado_ate && new Date(r.status.bloqueado_ate) <= new Date() ? "liberado" : r.status?.etapa ?? "triagem");
+  // Pedido de 15/12: reprovado na entrevista é eliminado; bloqueio (6 meses) só para quem não passa na
+  // verificação de CPF. Fichas antigas bloqueadas pela entrevista passam a contar como eliminadas.
+  const etapaAtual = (r) => (r.status?.etapa === "bloqueado" && r.status.motivo_bloqueio === "entrevista" ? "eliminado" : r.status?.etapa === "aprovado" ? "documentacao" : r.status?.etapa === "verificacao" && !r.status.entrevista_ok ? "entrevista" /* ordem antiga: CPF vinha antes */ : r.status?.etapa === "bloqueado" && r.status.bloqueado_ate && new Date(r.status.bloqueado_ate) <= new Date() ? "liberado" : r.status?.etapa ?? "triagem");
   // Mesma pessoa em envios diferentes: CPF, telefone (8 últimos dígitos) ou e-mail.
   const chavesPessoa = (c) => [
     c.cpf && String(c.cpf).replace(/\D/g, "").length === 11 ? `cpf:${String(c.cpf).replace(/\D/g, "")}` : null,

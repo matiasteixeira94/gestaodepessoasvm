@@ -125,8 +125,8 @@
   function restricao(item) {
     const ch = new Set(T.chavesPessoa(item.r.cand));
     const mesmos = itens.filter((x) => !x.ilegivel && T.chavesPessoa(x.r.cand).some((k) => ch.has(k)));
-    const elim = mesmos.find((x) => x.r.status?.etapa === "eliminado");
-    if (elim) return { tipo: "eliminado", texto: `${elim.r.status.motivo_eliminacao ?? "Reprovado no teste prático"} em ${dataBR(elim.r.status.historico.at(-1)?.em)}: não participa mais de seleção.`, outros: mesmos.length - 1 };
+    const elim = mesmos.find((x) => T.etapaAtual(x.r) === "eliminado");
+    if (elim) return { tipo: "eliminado", texto: `${elim.r.status.motivo_eliminacao ?? (elim.r.status.motivo_bloqueio === "entrevista" ? "Reprovado na entrevista" : "Reprovado no teste prático")} em ${dataBR(elim.r.status.historico.at(-1)?.em)}: não participa mais de seleção.`, outros: mesmos.length - 1 };
     const bloq = mesmos.filter((x) => T.etapaAtual(x.r) === "bloqueado").sort((a, b) => new Date(b.r.status.bloqueado_ate) - new Date(a.r.status.bloqueado_ate))[0];
     if (bloq) return { tipo: "bloqueado", ate: bloq.r.status.bloqueado_ate, texto: `Reprovado ${bloq.r.status.motivo_bloqueio === "cpf" ? "na verificação de CPF" : "na entrevista"}: só pode participar de nova seleção a partir de ${dataBR(bloq.r.status.bloqueado_ate)}.`, outros: mesmos.length - 1 };
     return { tipo: null, outros: mesmos.length - 1 };
@@ -230,7 +230,7 @@
   }
 
   // ---------- painel gerencial (pedido de 04/12: itens 1, 5 e 8) ----------
-  const passouEntrevista = (x) => x.r.status?.entrevista_ok || (x.r.status?.historico || []).some((h) => h.etapa === "teste" || (h.etapa === "bloqueado" && x.r.status?.motivo_bloqueio !== "cpf" && /entrevista/i.test(h.obs || "")));
+  const passouEntrevista = (x) => x.r.status?.entrevista_ok || (x.r.status?.historico || []).some((h) => h.etapa === "teste" || (["bloqueado", "eliminado"].includes(h.etapa) && x.r.status?.motivo_bloqueio !== "cpf" && /entrevista/i.test(h.obs || "")));
   // contratados de um mês agrupados por setor (pedido de 09/12)
   function setoresDe(gente) {
     const g = {}; gente.forEach((x) => { const s = x.r.setor || "Sem setor"; (g[s] ??= []).push(x); });
@@ -363,7 +363,7 @@
           : `<p class="footnote" style="padding:12px 0;">${legiveis.length ? "Nenhum candidato neste filtro." : todosLegiveis.length ? "Nenhum currículo enviado neste período." : "Ainda não chegou nenhum currículo. Use o botão QR code para divulgar o link."}</p>`}
         ${itens.some((x) => x.ilegivel) ? `<p class="footnote">${itens.filter((x) => x.ilegivel).length} registro(s) não puderam ser abertos com esta chave.</p>` : ""}
       </div>
-      <p class="footnote">Regras: depois da entrevista e antes do teste prático, o CPF passa pela verificação (registro encontrado vai para análise humana, nunca reprova sozinho). Reprovado na verificação de CPF ou na entrevista fica bloqueado por ${T.MESES_BLOQUEIO} meses; reprovado no teste prático não participa mais. Valem para a mesma pessoa em qualquer envio e em qualquer obra (CPF, telefone ou e-mail iguais). Currículos guardados criptografados.</p>
+      <p class="footnote">Regras: depois da entrevista e antes do teste prático, o CPF passa pela verificação (registro encontrado vai para análise humana, nunca reprova sozinho). Reprovado na verificação de CPF fica bloqueado por ${T.MESES_BLOQUEIO} meses; reprovado na entrevista ou no teste prático é eliminado e não participa mais. Valem para a mesma pessoa em qualquer envio e em qualquer obra (CPF, telefone ou e-mail iguais). Currículos guardados criptografados.</p>
       <div id="bt-modal"></div>`;
     msg = "";
     ligar();
@@ -529,11 +529,11 @@
   // Lista colada (uma linha por pessoa: Nome; WhatsApp; Nascimento; Função; Indicação;
   // Observação) ou pacote .json com o currículo escaneado de cada pessoa e o texto
   // lido dele. Cada pessoa entra na situação escolhida: em triagem, reprovada na
-  // entrevista (bloqueia 6 meses) ou eliminada. Quem já está no banco (mesmo telefone
+  // entrevista (eliminada) ou eliminada por outro motivo. Quem já está no banco (mesmo telefone
   // ou CPF) não é duplicado: só muda de situação se for reprovação.
   const SITUACOES_PAPEL = {
     triagem: { rot: "Em triagem", hist: "Currículo em papel cadastrado pelo RH" },
-    entrevista: { rot: `Reprovado na entrevista (bloqueia ${T.MESES_BLOQUEIO} meses)`, hist: "Reprovado na entrevista (currículo em papel)" },
+    entrevista: { rot: "Reprovado na entrevista (eliminado)", hist: "Reprovado na entrevista (currículo em papel)" },
     eliminado: { rot: "Eliminado (não participa mais)", hist: "Reprovado em seleção anterior (currículo em papel)" },
   };
   // PDF escaneado (pedido de 15/12): cada página vira uma pessoa; nome, WhatsApp e nascimento
@@ -647,18 +647,17 @@
       finally { rodando = false; inp.disabled = false; }
     }
     ok.onclick = async () => {
-      const bons = fila.filter((x) => !x.erro && !(x.existe && (x.sit === "triagem" || etapaVista(x.existe) === x.sit || (x.sit === "entrevista" && etapaVista(x.existe) === "bloqueado"))));
+      const bons = fila.filter((x) => !x.erro && !(x.existe && (x.sit === "triagem" || etapaVista(x.existe) === x.sit || (x.sit === "entrevista" && etapaVista(x.existe) === "eliminado"))));
       if (!bons.length) { m.textContent = "Nada a cadastrar: todos já estão no banco nessa situação."; return; }
       rodando = true; ok.disabled = true; txt.disabled = true; sit.disabled = true;
       let feitos = 0; const falhas = [];
       for (const x of bons) {
         m.textContent = `Cadastrando ${feitos + 1} de ${bons.length}…`;
         const agora = new Date().toISOString(), extra = [x.funcao && !x.fk ? `função: ${x.funcao}` : "", x.obs].filter(Boolean).join(" · ");
-        const etapa = x.sit === "entrevista" ? "bloqueado" : x.sit;
+        const etapa = x.sit === "entrevista" ? "eliminado" : x.sit;
         const reprova = (s) => {
           s.etapa = etapa;
-          if (x.sit === "entrevista") { s.motivo_bloqueio = "entrevista"; s.bloqueado_ate = T.somaMeses(agora, T.MESES_BLOQUEIO); }
-          if (x.sit === "eliminado") s.motivo_eliminacao = SITUACOES_PAPEL.eliminado.hist;
+          if (x.sit !== "triagem") { s.motivo_eliminacao = x.sit === "entrevista" ? "Reprovado na entrevista" : SITUACOES_PAPEL.eliminado.hist; delete s.motivo_bloqueio; delete s.bloqueado_ate; }
           s.historico.push({ em: agora, etapa, por: session.nome, obs: `${SITUACOES_PAPEL[x.sit].hist}${extra ? ` · ${extra}` : ""}` });
         };
         try {
@@ -775,7 +774,7 @@
     });
   }
   const conviteTeste = (item) => `<details class="bt-conv-det"${passoDig.get(item.id)?.data !== undefined || (T.etapaAtual(item.r) === "teste" && !item.r.status.teste_em) ? " open" : ""}><summary>${ic("agenda")}${item.r.status.teste_em ? `Teste prático em ${dataHoraBR(item.r.status.teste_em)} · ver ou reenviar convite` : "Marcar data do teste prático e mandar convite no WhatsApp"}</summary>${conviteHtml(item, "teste")}</details>`;
-  const botoesEntrevista = (item) => [["aprova_entrevista", cpfEmDia(item.r) ? "✓ Aprovado na entrevista: ir para o teste prático (CPF já verificado)" : "✓ Aprovado na entrevista: ir para a verificação de CPF", "bom"], ["reprova_entrevista", `✕ Reprovado na entrevista (bloqueia ${T.MESES_BLOQUEIO} meses)`, "ruim"]];
+  const botoesEntrevista = (item) => [["aprova_entrevista", cpfEmDia(item.r) ? "✓ Aprovado na entrevista: ir para o teste prático (CPF já verificado)" : "✓ Aprovado na entrevista: ir para a verificação de CPF", "bom"], ["reprova_entrevista", "✕ Reprovado na entrevista (eliminado: não participa mais)", "ruim"]];
   function acoesDe(item) {
     const e = T.etapaAtual(item.r), rs = restricao(item);
     if (rs.tipo === "eliminado" && e !== "contratado") return { bloqueio: rs.texto, botoes: [] };
@@ -1801,9 +1800,9 @@
       banco: (s) => { s.etapa = "banco"; },
       reativar: (s) => { s.etapa = item.r.desistencia?.etapa || "triagem"; },
       aprova_entrevista: (s) => { s.entrevista_ok = true; delete s.bloqueado_ate; delete s.motivo_bloqueio; s.etapa = cpfEmDia(item.r) ? "teste" : "verificacao"; },
-      reprova_entrevista: (s) => { s.etapa = "bloqueado"; s.motivo_bloqueio = "entrevista"; s.bloqueado_ate = T.somaMeses(agora, T.MESES_BLOQUEIO); },
+      reprova_entrevista: (s) => { s.etapa = "eliminado"; s.motivo_eliminacao = "Reprovado na entrevista"; delete s.motivo_bloqueio; delete s.bloqueado_ate; },
       aprova_teste: (s) => { s.etapa = "documentacao"; },
-      reprova_teste: (s) => { s.etapa = "eliminado"; },
+      reprova_teste: (s) => { s.etapa = "eliminado"; s.motivo_eliminacao = "Reprovado no teste prático"; },
       documentacao: (s) => { s.etapa = "documentacao"; },
       contratado: (s) => { s.etapa = "contratado"; },
       contratado_pend: (s) => { s.etapa = "contratado"; },
