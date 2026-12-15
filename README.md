@@ -9,6 +9,8 @@ Banco de Talentos: currículos pelo QR code, triagem por função de obra e proc
 - `envio-documentos.html`: tela do RH com quem precisa mandar documentos
 - `documentos.html`: envio dos documentos de admissão (link por candidato, gerado na ficha)
 - `api/`: funções da Vercel. `talentos.js` e `_documentos.js` também existem no `matiasdev`, que atende este site enquanto não houver `GITHUB_TOKEN`
+- `js/form47.js` + `assets/form47-modelo.xlsx`: FORM 47 (Ficha de Cadastro para Recife) preenchido na ficha do candidato e baixado em Excel. O modelo é a planilha original limpa (só a Ficha Cadastral e as listas): se o FORM 47 mudar, gerar de novo com `node scripts/limpar_form47.mjs "<FORM 47.xlsx>"` e conferir as células em `js/form47.js`
+- `vagas.json` (no repositório de dados, cifrado): vagas abertas por função em cada obra
 
 ## Variáveis na Vercel
 

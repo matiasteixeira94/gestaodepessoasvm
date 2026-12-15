@@ -1646,20 +1646,26 @@ button.bt-mes:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .bt-vaga-ficha { margin: 0 0 10px; font-size: 13px; padding: 7px 10px; border-radius: 8px; background: color-mix(in srgb, #B86A00 9%, var(--surface-raised)); }
 .bt-vaga-ficha.completa { background: color-mix(in srgb, #2E9E5B 10%, var(--surface-raised)); }
 @media (max-width: 720px) { .bt-vaga-form { grid-template-columns: 1fr 1fr; } .bt-vaga-form label:first-child { grid-column: 1 / -1; } }
-
-/* Ficha por etapa (pedido de 11/12) */
-.bt-abas { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); overflow-x: auto; flex-shrink: 0; }
-.bt-aba { flex: 1 1 0; min-width: 74px; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 7px 4px; border: 0; border-radius: 9px; background: transparent; font: inherit; font-size: 11px; font-weight: 700; line-height: 1.2; text-align: center; color: var(--ink-secondary); cursor: pointer; }
-.bt-aba-n { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 11.5px; border: 1.5px solid currentColor; }
-.bt-aba.feita { color: #2E9E5B; }
-.bt-aba.atual { color: var(--accent); }
-.bt-aba.atual .bt-aba-n { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
-.bt-aba[aria-pressed="true"] { background: var(--surface-raised); box-shadow: 0 1px 4px rgba(40, 12, 10, .14); }
-.bt-aba:not(:disabled):hover { background: var(--accent-soft); }
-.bt-aba:disabled { color: var(--ink-muted); opacity: .55; cursor: not-allowed; }
-.bt-aba-nota { margin: 0; padding: 9px 12px; border-radius: 10px; font-size: 13px; background: var(--surface); border: 1px dashed var(--border); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.bt-hist-det > summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; list-style: none; }
-.bt-hist-det > summary::-webkit-details-marker { display: none; }
-.bt-hist-det > summary h4 { margin: 0; }
-table.data tbody tr.bt-vaga-reqs:hover { background: transparent; }
-@media (max-width: 480px) { .bt-aba { min-width: 62px; font-size: 10.5px; padding: 6px 2px; } }
+/* ---------- Banco de Talentos · pedido de 15/12 ---------- */
+/* ficha em abas por etapa */
+.bt-ficha-sub { display: block; margin-top: 6px; font-size: 12.5px; color: var(--ink-muted); }
+.bt-ficha-sub a { color: inherit; }
+.bt-abas { flex: none; scrollbar-width: none; position: sticky; top: -20px; z-index: 2; display: flex; gap: 4px; margin: 0 -22px; padding: 8px 22px 0; background: var(--surface-raised); border-bottom: 1px solid var(--border); overflow-x: auto; }
+.bt-abas button { position: relative; flex: none; border: 0; background: none; font: inherit; font-size: 13.5px; font-weight: 600; color: var(--ink-muted); padding: 8px 12px 10px; cursor: pointer; border-bottom: 3px solid transparent; }
+.bt-abas button[aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); }
+.bt-abas button:hover { color: var(--ink); }
+.bt-aba-ponto { display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
+.bt-aba-corpo { flex: none; display: flex; flex-direction: column; gap: 16px; }
+.bt-aba-corpo > section:first-child:not(.bt-passo) { border-top: 0; padding-top: 0; }
+.bt-aba-nota { margin: 0; padding: 8px 10px; border-radius: 9px; background: color-mix(in srgb, var(--accent) 6%, transparent); }
+/* prazos */
+.bt-prazos { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; font-size: 12.5px; }
+.bt-prazos li b { display: inline-block; min-width: 170px; }
+/* FORM 47 */
+.bt-f47 .bt-docs-dados { margin-bottom: 4px; }
+.bt-f47-falta input, .bt-f47-falta select { border-color: #E8B33A; background: color-mix(in srgb, #E8B33A 8%, transparent); }
+.bt-f47-recife { margin: 0; min-width: 170px; }
+.bt-docs-falta { font-size: 12.5px; color: #8A5A00; margin: 10px 0 0; }
+.bt-docs-ok { font-size: 12.5px; color: #2E9E5B; font-weight: 700; margin: 10px 0 0; }
+.bt-msgs textarea { font-size: 13px; line-height: 1.45; }
+@media (max-width: 560px) { .bt-prazos li b { min-width: 0; display: block; } }

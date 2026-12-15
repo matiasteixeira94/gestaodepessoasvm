@@ -10,7 +10,7 @@
 // GET  ?o=chave                 -> chave.json
 // GET  ?o=lista&apos=<id>       -> { ok, itens: [{ id, sha, k, iv, dados }], total, proximo } (em páginas; sem `apos`, vem tudo)
 // GET  ?o=cv&id=<id>            -> { ok, k, iv, dados }
-// POST { acao:"enviar", registro, cv? }                 público (QR code), limitado por IP
+// POST { acao:"enviar", registro, cv?, token? }         público (QR code), limitado por IP; com o token do RH, sem limite
 // POST { acao:"atualizar", id, sha, registro, token }   RH (token derivado da senha)
 // POST { acao:"excluir", id, token }                    RH
 // GET  ?o=vagas                 -> { ok, vagas: {k, iv, dados} | null, sha }
@@ -185,8 +185,10 @@ export default async function handler(req, res) {
   const ip = obterIp(req);
 
   if (body.acao === "enviar") {
-    // QR code público: até 6 envios por IP a cada hora.
-    if (limiteExcedido(`talentos:${ip}`, { max: 6, janelaMs: 60 * 60 * 1000 })) {
+    // QR code público: até 6 envios por IP a cada hora. O RH (com o token) cadastra
+    // em lote, por exemplo currículos de papel já reprovados (pedido de 15/12).
+    const doRh = typeof body.token === "string" && await tokenValido(body.token, headers).catch(() => false);
+    if (!doRh && limiteExcedido(`talentos:${ip}`, { max: 6, janelaMs: 60 * 60 * 1000 })) {
       return res.status(429).json({ ok: false, erro: "Muitos envios deste aparelho. Tente de novo mais tarde." });
     }
     if (!envelopeOk(body.registro, MAX_REGISTRO) || (body.cv != null && !envelopeOk(body.cv, MAX_CV))) {

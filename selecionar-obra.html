@@ -87,11 +87,14 @@
   </div>
 
   <script src="js/ugbs.js"></script>
+  <script src="js/voltar.js"></script>
   <script src="js/app.js"></script>
   <script>
     "use strict";
     const session = GP.getSession();
     if (!session) window.location.href = "inicio.html";
+    // Voltar (pedido de 15/12): tela anterior, ou o Banco de Talentos se já tem obra escolhida
+    { const b = GPVoltar.botao(GP.getUgb() ? "banco-talentos.html" : null); if (b) { b.style.alignSelf = "flex-start"; b.style.marginBottom = "12px"; document.querySelector(".login-wrap").prepend(b); } }
     document.getElementById("cidade-boas-vindas").textContent = session ? `Olá, ${session.nome.split(" ")[0]}.` : "";
     const grid = document.getElementById("cidade-grid");
     grid.innerHTML = [...new Set(UGBS.map((u) => u.regiao))].map((regiao) => `

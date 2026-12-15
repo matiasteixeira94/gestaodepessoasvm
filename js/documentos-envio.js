@@ -21,6 +21,36 @@
     if (j.nome) nome = await T.decifrarNome(j.nome, chave).catch(() => "");
   } catch (e) { return aviso(e.status === 403 || e.status === 400 ? "Este link não vale mais. Peça um link novo para a equipe da Viana & Moura." : "Não consegui abrir agora. Verifique a internet e tente de novo."); }
 
+  // ---------- dados para a ficha de cadastro (FORM 47), pedido de 15/12 ----------
+  // A pessoa preenche aqui o que só ela sabe (endereço, conta, filiação, filhos…)
+  // e o RH recebe tudo já no formulário da ficha. Rascunho fica só neste celular.
+  const F47 = window.FORM47, RASC = `f47:${id || "previa"}`;
+  const OPCIONAIS = ["Habilitação (CNH)", "Certificado militar (homens)", "Cônjuge", "Filho(a) 1", "Filho(a) 2", "Filho(a) 3", "Filho(a) 4"];
+  let rasc = {};
+  try { rasc = JSON.parse(localStorage.getItem(RASC) || "{}"); } catch { rasc = {}; }
+  if (!rasc.nome && nome) rasc.nome = nome;
+  function cadastroHtml() {
+    const campo = (c) => {
+      const v = rasc[c.id] ?? "", rot = `${esc(c.rot)}${c.obrig ? " <em>*</em>" : ""}`;
+      const input = c.tipo === "lista" ? `<select name="${c.id}"><option value="">Escolha…</option>${F47.LISTAS[c.lista].map((o) => `<option${o === v ? " selected" : ""}>${esc(o)}</option>`).join("")}</select>`
+        : c.tipo === "data" ? `<input type="date" name="${c.id}" min="1900-01-01" max="2099-12-31" value="${esc(v)}">`
+        : `<input type="${c.tipo === "email" ? "email" : c.id === "fone" ? "tel" : "text"}" name="${c.id}" maxlength="120" value="${esc(v)}"${c.tipo === "num" ? ' inputmode="numeric"' : ""}>`;
+      return `<label class="campo"><span>${rot}</span>${input}</label>`;
+    };
+    const grupo = (g) => {
+      const cs = F47.CAMPOS.filter((c) => c.cand && c.grupo === g);
+      if (!cs.length) return "";
+      return OPCIONAIS.includes(g)
+        ? `<details class="grupo"${cs.some((c) => rasc[c.id]) ? " open" : ""}><summary>${esc(g)} <small>(se tiver)</small></summary>${cs.map(campo).join("")}</details>`
+        : `<h3 class="grupo-tit">${esc(g)}</h3>${cs.map(campo).join("")}`;
+    };
+    return `<form class="bloco" id="cad" novalidate><h2><span class="n">4</span>Seus dados para a ficha de cadastro</h2>
+      <p class="dica" style="margin:0 0 12px;">Preencha igual aos seus documentos. Os itens com * são obrigatórios. O que você digitar fica guardado neste celular até enviar.</p>
+      ${F47.GRUPOS.map(grupo).join("")}
+      <div class="erro" id="cad-erro" hidden></div>
+      <button type="submit" class="enviar">${enviados.cadastro ? "Dados enviados ✓ · enviar de novo" : "Enviar meus dados"}</button></form>`;
+  }
+
   // só os obrigatórios (pedido de 08/12)
   const docs = T.DOCS_CANDIDATO.filter((d) => d.obrig);
   const sempre = docs.filter((d) => !d.cond), homens = docs.filter((d) => d.homens), casos = docs.filter((d) => d.cond && !d.homens);
@@ -39,6 +69,7 @@
       <label class="campo"><span>O que é seu? <em>*</em></span><select name="parentesco">${T.PARENTESCOS.map((p) => `<option value="${esc(p)}">${esc(p || "Escolha…")}</option>`).join("")}</select></label>
       <div class="erro" id="emerg-erro" hidden></div>
       <button type="submit" class="enviar">${enviados.emergencia ? "Contato enviado ✓ · enviar outro" : "Enviar contato"}</button></form>
+    ${F47 ? cadastroHtml() : ""}
     <p class="rodape">Seus documentos saem do celular protegidos (criptografados) e são usados só para a sua admissão. Só a equipe da Viana &amp; Moura consegue abrir.</p>`;
 
   const progresso = () => {
@@ -75,6 +106,27 @@
       campo.disabled = false; pendentes--;
     });
   }));
+
+  const cad = document.getElementById("cad");
+  if (cad) {
+    const valores = () => Object.fromEntries([...cad.elements].filter((el) => el.name).map((el) => [el.name, el.value.trim()]).filter(([, v]) => v));
+    cad.addEventListener("input", () => { try { localStorage.setItem(RASC, JSON.stringify(valores())); } catch { /* sem espaço: segue sem rascunho */ } document.getElementById("cad-erro").hidden = true; });
+    cad.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const v = valores(), e = document.getElementById("cad-erro"), b = cad.querySelector("button[type=submit]");
+      const falta = F47.CAMPOS.filter((c) => c.cand && c.obrig && !v[c.id]);
+      if (falta.length && !e.dataset.avisado) {
+        e.hidden = false; e.dataset.avisado = "1";
+        e.textContent = `Faltam ${falta.length} item(ns) obrigatório(s): ${falta.slice(0, 6).map((c) => c.rot).join(", ")}${falta.length > 6 ? "…" : ""}. Se não souber agora, toque em Enviar de novo: manda o que já tem e depois você completa.`;
+        cad.querySelector(`[name="${falta[0].id}"]`)?.focus();
+        return;
+      }
+      b.disabled = true; b.textContent = "Enviando…";
+      try { await mandar("cadastro", { cadastro: v }); e.hidden = true; delete e.dataset.avisado; b.textContent = previa ? "Teste ok (não gravou)" : "Dados enviados ✓ · enviar de novo"; }
+      catch (err) { e.hidden = false; e.textContent = err instanceof TypeError ? "Sem internet. Tente de novo." : err.message; b.textContent = "Enviar meus dados"; }
+      b.disabled = false;
+    });
+  }
 
   const f = document.getElementById("emerg"), erro = document.getElementById("emerg-erro");
   f.addEventListener("submit", async (ev) => {

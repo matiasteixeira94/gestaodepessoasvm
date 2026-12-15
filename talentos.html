@@ -77,6 +77,11 @@ textarea { min-height: 84px; resize: vertical; }
     <p>Mande seu currículo para o nosso Banco de Talentos. É rapidinho: pode ser o PDF ou uma foto do currículo tirada no celular.</p>
   </div></header>
   <main id="principal"><p style="padding:20px 4px;">Carregando…</p></main>
+  <script src="js/voltar.js"></script>
+  <script>
+    // Voltar (pedido de 15/12): o RH (?rh=1) volta para o Banco de Talentos; o candidato só vê se veio de outra tela
+    { const b = GPVoltar.botao(new URLSearchParams(location.search).has("rh") ? "banco-talentos.html" : null, { claro: true }); if (b) { b.style.marginBottom = "14px"; document.querySelector(".topo-in").prepend(b); } }
+  </script>
   <script src="js/ugbs.js"></script>
   <script src="js/talentos-comum.js"></script>
   <script src="js/talentos-envio.js"></script>

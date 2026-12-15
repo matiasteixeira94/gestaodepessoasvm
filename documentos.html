@@ -72,6 +72,11 @@ textarea { min-height: 84px; resize: vertical; }
 .teste { background: var(--gold); color: #4A2A00; font-size: 14px; line-height: 1.5; }
 .dono { margin: 0 0 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); font-size: 15px; } .dono b { display: block; font-family: var(--f-display); font-size: 24px; line-height: 1.15; } .dono small { color: var(--faint); font-size: 12.5px; }
 .progresso { margin: 0 0 6px; font-size: 17px; }
+.grupo-tit { margin: 18px 0 10px; font-size: 14px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+details.grupo { border: 1px solid var(--line, #ddd); border-radius: 10px; padding: 10px 12px; margin: 10px 0; }
+details.grupo summary { cursor: pointer; font-weight: 600; }
+details.grupo summary small { font-weight: 400; color: var(--muted); }
+details.grupo[open] summary { margin-bottom: 12px; }
 .dica { margin: 0; font-size: 14px; line-height: 1.5; color: var(--muted); }
 .doc { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: center; padding: 13px 0; border-top: 1px solid var(--line); }
 h2 + .doc { border-top: 0; padding-top: 0; }
@@ -92,7 +97,13 @@ h2 + .doc { border-top: 0; padding-top: 0; }
     <p>Parabéns pela aprovação! Para seguir com a sua admissão, mande os documentos por aqui. Pode ser foto tirada no celular ou PDF.</p>
   </div></header>
   <main id="principal"><p style="padding:20px 4px;">Carregando…</p></main>
+  <script src="js/voltar.js"></script>
+  <script>
+    // Voltar (pedido de 15/12): a prévia do RH volta para o Banco de Talentos; o candidato só vê se veio de outra tela
+    { const b = GPVoltar.botao(location.hash === "#previa" ? "banco-talentos.html" : null, { claro: true }); if (b) { b.style.marginBottom = "14px"; document.querySelector(".topo-in").prepend(b); } }
+  </script>
   <script src="js/talentos-comum.js"></script>
+  <script src="js/form47.js"></script>
   <script src="js/documentos-envio.js"></script>
 </body>
 </html>

@@ -107,7 +107,7 @@ const GP = (() => {
     });
   }
 
-  function renderShell({ activeKey, eyebrow, title, actionsHtml }) {
+  function renderShell({ activeKey, eyebrow, title, actionsHtml, voltarPara = "selecionar-obra.html" }) {
     const session = getSession();
     if (!session) { window.location.href = "inicio.html"; return null; }
     const ugb = getUgb();
@@ -160,15 +160,21 @@ const GP = (() => {
       </aside>
       <div class="main">
         <header class="topbar">
-          <div>
+          <div style="display:flex; align-items:center; gap:14px; min-width:0;">
+            <span id="gp-voltar"></span>
+            <div>
             <div class="topbar-eyebrow">${eyebrow ?? `Gestão de Pessoas · ${ugb.chave}`}</div>
             <h1>${title}</h1>
+            </div>
           </div>
           <div class="topbar-actions">${actionsHtml ?? ""}</div>
         </header>
         <div class="content" id="gp-content"></div>
       </div>`;
 
+    // botão Voltar (pedido de 15/12, js/voltar.js)
+    const voltar = window.GPVoltar?.botao(voltarPara);
+    if (voltar) document.getElementById("gp-voltar").replaceWith(voltar); else document.getElementById("gp-voltar").remove();
     wireThemeToggle(document.getElementById("gp-theme-toggle"));
     document.getElementById("gp-logout").addEventListener("click", logout);
     wireMobileSidebar(mount);

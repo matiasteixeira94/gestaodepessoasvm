@@ -24,12 +24,13 @@
         <h2><span class="n">1</span>${origemRh ? `Currículo · obra ${ugb}` : "Seu currículo"}</h2>
         <label class="arquivo" id="caixa-arquivo"><input type="file" name="arquivo" accept="application/pdf,image/*">
           <span class="arq-icone" id="arq-icone">📄</span>
-          <b id="arq-titulo">Toque aqui para enviar o currículo</b><small id="arq-sub">PDF ou foto do currículo · até 2 MB</small></label>
+          <b id="arq-titulo">Toque aqui para enviar o currículo</b><small id="arq-sub">PDF ou foto do currículo · até 25 MB</small></label>
       </div>
       <div class="bloco">
         <h2><span class="n">2</span>Como falamos com você?</h2>
         <label class="campo"><span>Nome completo <em>*</em></span><input type="text" name="nome" autocomplete="name" required maxlength="90"></label>
         <label class="campo"><span>WhatsApp <em>*</em></span><input type="tel" name="telefone" autocomplete="tel" inputmode="tel" placeholder="(81) 9 0000-0000" required maxlength="20"></label>
+        <label class="campo"><span>Alguém indicou você? Nome de quem indicou (opcional)</span><input type="text" name="indicacao" maxlength="80" placeholder="Ex.: João, pedreiro da obra"></label>
         <label class="lgpd"><input type="checkbox" name="lgpd" required><span>Autorizo a Viana &amp; Moura a guardar meus dados e meu currículo para processos seletivos, pelo prazo de até 2 anos. Posso pedir a exclusão a qualquer momento.</span></label>
       </div>
       <div id="erro" class="erro" hidden></div>
@@ -83,7 +84,7 @@
     const cand = { nome: v("nome").replace(/\s+/g, " "), telefone: v("telefone"), email: doCv.email, cpf: doCv.cpf, cnh: doCv.cnh };
     const agora = new Date().toISOString();
     const registro = {
-      cand, ugb, origem: origemRh ? "RH" : "QR code", enviado_em: agora, consentimento_lgpd: agora,
+      cand, ugb, origem: origemRh ? "RH" : "QR code", enviado_em: agora, consentimento_lgpd: agora, indicacao: v("indicacao").replace(/\s+/g, " "),
       texto_cv: lido.texto, arquivo: { nome: lido.arquivo.nome, tipo: lido.arquivo.tipo },
       triagem: T.triar(cand, lido.texto),
       status: { etapa: "triagem", historico: [{ em: agora, etapa: "triagem", obs: origemRh ? "Cadastrado pelo RH" : "Currículo enviado pelo QR code" }] },

@@ -83,26 +83,83 @@ window.TALENTOS = (() => {
   const sair = () => sessionStorage.removeItem(SESSAO);
 
   // ---------- leitura do currículo ----------
-  const MAX_ARQUIVO = 2 * 1024 * 1024;
+  // O que vai para o servidor continua até ~2 MB (o corpo da função na Vercel vai
+  // até 4,5 MB e o arquivo cifrado em base64 cresce 1/3). Pedido de 15/12: aceitar
+  // arquivos maiores. PDF acima disso é refeito no celular: cada página vira uma
+  // imagem JPEG e as imagens viram um PDF novo, bem menor (o texto é lido antes).
+  const MAX_ARQUIVO = 2 * 1024 * 1024, MAX_ENTRADA = 25 * 1024 * 1024, MAX_PAGINAS = 20;
+  const PDFJS = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs";
+  async function pdfjs() {
+    const p = await import(PDFJS);
+    p.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs";
+    return p;
+  }
+  // PDF mínimo com uma página por JPEG (a imagem entra como está, filtro DCTDecode)
+  function pdfDeJpegs(paginas) {
+    const partes = [], offs = [];
+    let tam = 0;
+    const put = (x) => { const u = typeof x === "string" ? enc.encode(x) : x; partes.push(u); tam += u.length; };
+    const obj = (n, corpo, fluxo) => { offs[n] = tam; put(`${n} 0 obj\n${corpo}\n`); if (fluxo) { put("stream\n"); put(fluxo); put("\nendstream\n"); } put("endobj\n"); };
+    put("%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
+    const nPag = (i) => 3 + i * 3;
+    obj(1, "<< /Type /Catalog /Pages 2 0 R >>");
+    obj(2, `<< /Type /Pages /Count ${paginas.length} /Kids [${paginas.map((_, i) => `${nPag(i)} 0 R`).join(" ")}] >>`);
+    paginas.forEach((p, i) => {
+      const W = 595, H = Math.round((595 * p.h) / p.w), n = nPag(i), desenho = `q ${W} 0 0 ${H} 0 0 cm /Im0 Do Q`;
+      obj(n, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /XObject << /Im0 ${n + 1} 0 R >> >> /Contents ${n + 2} 0 R >>`);
+      obj(n + 1, `<< /Type /XObject /Subtype /Image /Width ${p.w} /Height ${p.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${p.jpeg.length} >>`, p.jpeg);
+      obj(n + 2, `<< /Length ${desenho.length} >>`, enc.encode(desenho));
+    });
+    const total = 3 + paginas.length * 3, xref = tam;
+    put(`xref\n0 ${total}\n0000000000 65535 f \n${Array.from({ length: total - 1 }, (_, i) => `${String(offs[i + 1]).padStart(10, "0")} 00000 n \n`).join("")}`);
+    put(`trailer\n<< /Size ${total} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+    const out = new Uint8Array(tam); let o = 0;
+    partes.forEach((u) => { out.set(u, o); o += u.length; });
+    return out;
+  }
+  async function encolherPdf(doc) {
+    for (const [lado, q] of [[1500, 0.72], [1200, 0.62], [950, 0.5]]) {
+      const paginas = [];
+      for (let i = 1; i <= doc.numPages; i++) {
+        const pg = await doc.getPage(i), v0 = pg.getViewport({ scale: 1 });
+        const vp = pg.getViewport({ scale: lado / Math.max(v0.width, v0.height) });
+        const cv = Object.assign(document.createElement("canvas"), { width: Math.round(vp.width), height: Math.round(vp.height) });
+        const g = cv.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height);
+        await pg.render({ canvasContext: g, viewport: vp }).promise;
+        const blob = await new Promise((ok) => cv.toBlob(ok, "image/jpeg", q));
+        paginas.push({ w: cv.width, h: cv.height, jpeg: new Uint8Array(await blob.arrayBuffer()) });
+      }
+      const pdf = pdfDeJpegs(paginas);
+      if (pdf.length <= MAX_ARQUIVO) return pdf;
+    }
+    throw new Error("Não consegui deixar esse PDF pequeno o bastante. Envie as páginas em foto.");
+  }
   // PDF: texto pelo pdf.js (carregado só quando precisa). Foto: reduz pra ~1600 px em JPEG.
   async function lerArquivo(file, { semTexto = false } = {}) {
     const tipo = file.type || "";
     if (tipo === "application/pdf" || /\.pdf$/i.test(file.name)) {
-      if (file.size > MAX_ARQUIVO) throw new Error("PDF maior que 2 MB. Envie um arquivo menor ou uma foto.");
-      const buf = await file.arrayBuffer();
-      let texto = "";
-      if (!semTexto) try {
-        const pdfjs = await import("https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs");
-        pdfjs.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs";
-        const doc = await pdfjs.getDocument({ data: buf.slice(0) }).promise;
-        for (let i = 1; i <= Math.min(doc.numPages, 6); i++) {
+      if (file.size > MAX_ENTRADA) throw new Error("PDF maior que 25 MB. Envie um arquivo menor ou fotos das páginas.");
+      let buf = await file.arrayBuffer();
+      const grande = buf.byteLength > MAX_ARQUIVO;
+      let texto = "", doc = null;
+      if (!semTexto || grande) try {
+        doc = await (await pdfjs()).getDocument({ data: buf.slice(0) }).promise;
+        if (!semTexto) for (let i = 1; i <= Math.min(doc.numPages, 6); i++) {
           const pg = await doc.getPage(i);
           texto += (await pg.getTextContent()).items.map((x) => x.str).join(" ") + "\n";
         }
-      } catch (e) { console.log("Banco de Talentos: não li o texto do PDF", e); }
+      } catch (e) {
+        if (grande) throw new Error("Não consegui abrir esse PDF. Envie as páginas em foto.");
+        console.log("Banco de Talentos: não li o texto do PDF", e);
+      }
+      if (grande) {
+        if (doc.numPages > MAX_PAGINAS) throw new Error(`PDF com ${doc.numPages} páginas: envie só as páginas do documento (até ${MAX_PAGINAS}).`);
+        buf = await encolherPdf(doc);
+      }
       return { arquivo: { nome: file.name, tipo: "application/pdf", b64: b64(buf) }, texto: texto.slice(0, 60000) };
     }
     if (/^image\//.test(tipo) || /\.(jpe?g|png|webp|heic)$/i.test(file.name)) {
+      if (file.size > MAX_ENTRADA) throw new Error("Foto maior que 25 MB. Tire a foto de novo ou envie em PDF.");
       const img = await createImageBitmap(file).catch(() => { throw new Error("Não consegui abrir essa imagem. Tire a foto de novo ou envie em PDF."); });
       const esc = Math.min(1, 1600 / Math.max(img.width, img.height));
       const cv = Object.assign(document.createElement("canvas"), { width: Math.round(img.width * esc), height: Math.round(img.height * esc) });
@@ -364,6 +421,20 @@ window.TALENTOS = (() => {
   }
   const MESES_BLOQUEIO = 6;
   const somaMeses = (iso, n) => { const d = new Date(iso); d.setMonth(d.getMonth() + n); return d.toISOString(); };
+  // Prazos de 15/12: documentos em 2 dias úteis, exame admissional em 5 dias úteis
+  // e ficha (FORM 47) em Recife 3 dias antes da contratação. Dia útil = segunda a
+  // sexta (feriados não entram na conta).
+  const PRAZO_DOCS_UTEIS = 2, PRAZO_EXAME_UTEIS = 5, DIAS_RECIFE = 3;
+  function somaDiasUteis(data, n) {
+    const d = new Date(data); d.setHours(23, 59, 0, 0);
+    while (n > 0) { d.setDate(d.getDate() + 1); if (d.getDay() % 6) n--; }
+    return d;
+  }
+  const isoDia = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const DIAS_SEMANA = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
+  const diaSemana = (iso) => DIAS_SEMANA[new Date(`${iso}T12:00:00`).getDay()];
+  // "10h", "7h30"
+  const horaCurta = (hhmm) => { const [h, m] = String(hhmm || "").split(":"); return h ? `${Number(h)}h${m && m !== "00" ? m : ""}` : ""; };
   // Etapa mostrada: bloqueio vencido vira "liberado".
   const etapaAtual = (r) => (r.status?.etapa === "aprovado" ? "documentacao" : r.status?.etapa === "verificacao" && !r.status.entrevista_ok ? "entrevista" /* ordem antiga: CPF vinha antes */ : r.status?.etapa === "bloqueado" && r.status.bloqueado_ate && new Date(r.status.bloqueado_ate) <= new Date() ? "liberado" : r.status?.etapa ?? "triagem");
   // Mesma pessoa em envios diferentes: CPF, telefone (8 últimos dígitos) ou e-mail.
@@ -376,5 +447,5 @@ window.TALENTOS = (() => {
   return { api, chave, publica, cifrar, decifrar, cifrarNome, decifrarNome, abrir, sair, lerArquivo, MAX_ARQUIVO, FUNCOES, EXP, CURSOS, triar, dadosDoCv, rotFuncao, idadeDe,
     SETORES, VINCULOS, vinculoDaFuncao, FASES, MOTIVOS_DESISTENCIA, cpfValido, formatarCpf, FONTES_CPF, RESULTADOS_CPF, situacaoCpf,
     DOCS_CANDIDATO, DOCS_EMPRESA, DOC_STATUS, progressoDocs, emergenciaOk, PARENTESCOS,
-    ETAPAS, MESES_BLOQUEIO, somaMeses, etapaAtual, chavesPessoa, semAcento, b64, d64 };
+    ETAPAS, MESES_BLOQUEIO, somaMeses, PRAZO_DOCS_UTEIS, PRAZO_EXAME_UTEIS, DIAS_RECIFE, somaDiasUteis, isoDia, diaSemana, horaCurta, MAX_ENTRADA, etapaAtual, chavesPessoa, semAcento, b64, d64 };
 })();

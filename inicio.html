@@ -102,7 +102,12 @@
     </div>
   </div>
 
+  <script src="js/voltar.js"></script>
   <script src="js/app.js"></script>
+  <script>
+    // Voltar (pedido de 15/12): só aparece se veio de outra tela do sistema
+    { const b = GPVoltar.botao(null); if (b) { b.style.alignSelf = "flex-start"; b.style.marginBottom = "12px"; document.querySelector(".login-wrap").prepend(b); } }
+  </script>
   <script>
     "use strict";
     if (GP.getSession()) window.location.href = "selecionar-obra.html";
