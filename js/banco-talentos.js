@@ -133,9 +133,11 @@
   }
   // Mesma pessoa em processo em outra obra da mesma região (pedido de 09/12: obras agrupadas por região)
   const regiaoDe = (ugb) => window.UGBS.find((u) => u.chave === ugb)?.regiao;
-  function outrasObras(item) {
-    const ch = new Set(T.chavesPessoa(item.r.cand)), u = ugbDe(item), reg = regiaoDe(u);
-    return itens.filter((x) => x !== item && !x.ilegivel && ugbDe(x) !== u && regiaoDe(ugbDe(x)) === reg && ATIVAS.includes(T.etapaAtual(x.r)) && T.chavesPessoa(x.r.cand).some((k) => ch.has(k)))
+  const cidadeDe = (ugb) => { const o = window.UGBS.find((u) => u.chave === ugb); return o?.cidade ?? ugb; };
+  // escopo "cidade": só UGBs da mesma cidade (ex.: CA-01 e CA-02 em Caruaru), para não haver choque na contratação
+  function outrasObras(item, escopo = "regiao") {
+    const ch = new Set(T.chavesPessoa(item.r.cand)), u = ugbDe(item), reg = regiaoDe(u), cid = cidadeDe(u);
+    return itens.filter((x) => x !== item && !x.ilegivel && ugbDe(x) !== u && (escopo === "cidade" ? cidadeDe(ugbDe(x)) === cid : regiaoDe(ugbDe(x)) === reg) && ATIVAS.includes(T.etapaAtual(x.r)) && T.chavesPessoa(x.r.cand).some((k) => ch.has(k)))
       .map((x) => ({ ugb: ugbDe(x), etapa: T.etapaAtual(x.r) }));
   }
   const textoOutras = (oo) => oo.map((o) => `${o.ugb} (${T.ETAPAS[o.etapa]?.rot ?? o.etapa})`).join(", ");
@@ -294,7 +296,7 @@
     legiveis.forEach((x) => cont[etapaVista(x)]++);
     const q = T.semAcento(st.busca);
     const fase = T.FASES[st.fase];
-    let lista = legiveis.filter((x) => (!st.etapa || etapaVista(x) === st.etapa) && (!fase || fase.etapas.includes(etapaVista(x))) && (!st.funcao || funcaoDe(x.r) === st.funcao) && (!st.setor || (x.r.setor || "-") === st.setor) && (!st.vinculo || vinculoDe(x.r) === st.vinculo) && (!st.outra || outrasObras(x).length > 0) &&
+    let lista = legiveis.filter((x) => (!st.etapa || etapaVista(x) === st.etapa) && (!fase || fase.etapas.includes(etapaVista(x))) && (!st.funcao || funcaoDe(x.r) === st.funcao) && (!st.setor || (x.r.setor || "-") === st.setor) && (!st.vinculo || vinculoDe(x.r) === st.vinculo) && (!st.outra || outrasObras(x, st.outra === "cidade" ? "cidade" : "regiao").length > 0) &&
       (!q || T.semAcento(`${x.r.cand.nome} ${x.r.cand.cidade ?? ""} ${x.r.deslocamento?.cidade ?? ""} ${x.r.cand.telefone} ${T.rotFuncao(funcaoDe(x.r))} ${x.r.indicacao ?? ""}`).includes(q)));
     lista.sort(st.ordem === "aderencia" ? (a, b) => aderencia(b.r) - aderencia(a.r) : st.ordem === "nome" ? (a, b) => a.r.cand.nome.localeCompare(b.r.cand.nome, "pt-BR") : (a, b) => new Date(b.criado_em) - new Date(a.criado_em));
     const funil = ["triagem", "entrevista", "verificacao", "teste", "documentacao", "contratado", "banco", "desistiu", "bloqueado", "liberado", "eliminado"];
@@ -347,14 +349,14 @@
           <select class="select" id="bt-vinculo" aria-label="Direto ou indireto"><option value="">Direto e indireto</option>${T.VINCULOS.map((v) => `<option value="${v}"${st.vinculo === v ? " selected" : ""}>${v} (${legiveis.filter((x) => vinculoDe(x.r) === v).length})</option>`).join("")}</select>
           <select class="select" id="bt-setor" aria-label="Setor"><option value="">Todos os setores</option>${[...T.SETORES, "-"].map((s) => `<option value="${s}"${st.setor === s ? " selected" : ""}>${s === "-" ? "Sem setor" : s} (${legiveis.filter((x) => (x.r.setor || "-") === s).length})</option>`).join("")}</select>
           <select class="select" id="bt-ordem">${[["recentes", "Mais recentes"], ["aderencia", "Maior aderência"], ["nome", "Nome"]].map(([k, r]) => `<option value="${k}"${st.ordem === k ? " selected" : ""}>${r}</option>`).join("")}</select>
-          <select class="select" id="bt-outra" aria-label="Em outra obra da região"><option value="">Todas as obras da região</option><option value="sim"${st.outra ? " selected" : ""}>Também em processo em outra obra da região (${legiveis.filter((x) => outrasObras(x).length).length})</option></select>
+          <select class="select" id="bt-outra" aria-label="Em processo em outra UGB"><option value="">Em outra UGB: todos</option>${(() => { const c = cidadeDe(UGB), mesmas = window.UGBS.filter((u) => u.chave !== UGB && cidadeDe(u.chave) === c).map((u) => u.chave); return mesmas.length ? `<option value="cidade"${st.outra === "cidade" ? " selected" : ""}>Em triagem ou processo em outra UGB de ${esc(c)} (${esc(mesmas.join(", "))}): ${legiveis.filter((x) => outrasObras(x, "cidade").length).length}</option>` : ""; })()}<option value="sim"${st.outra === "sim" ? " selected" : ""}>Em triagem ou processo em outra obra da região: ${legiveis.filter((x) => outrasObras(x).length).length}</option></select>
           ${st.etapa || st.funcao || st.setor || st.vinculo || st.busca || st.fase || st.outra ? `<button type="button" class="btn" id="bt-limpar">Limpar filtros</button>` : ""}
           <span class="footnote" style="margin-left:auto;">${lista.length} candidato(s)${st.etapa ? ` · ${esc(T.ETAPAS[st.etapa].rot)}` : ""}</span>
         </div>
         ${lista.length ? `<div class="table-wrap"><table class="data bt-tab"><thead><tr><th>Candidato</th><th>Função (triagem)</th><th>Contato</th><th>Enviado</th><th>Status</th></tr></thead><tbody>
           ${lista.map((x) => { const r = x.r, rs = restricao(x), a = aderencia(r), id_ = idade(r.cand.nascimento), dl = r.deslocamento; return `
           <tr class="bt-linha" data-id="${x.id}" tabindex="0">
-            <td><span class="bt-avatar">${esc(r.cand.nome.split(" ").filter((p) => p.length > 2).slice(0, 2).map((p) => p[0]).join(""))}</span><div class="bt-nome"><b>${esc(r.cand.nome)}</b>${rs.outros > 0 ? ` <span class="bt-dup" title="Mesma pessoa em outro envio">⚠ ${rs.outros + 1} envios</span>` : ""}${(() => { const oo = outrasObras(x); return oo.length ? ` <span class="bt-outra" title="Mesma pessoa em processo em outra obra da região">também em ${esc(textoOutras(oo))}</span>` : ""; })()}${dl?.outra_cidade ? ` <span class="bt-inter" title="Intermunicipal">${esc(dl.cidade || "outra cidade")}${dl.valor ? ` · ${dinheiro(passagemMes(dl))}/mês` : ""}</span>` : ""}<small>${[r.cand.cidade, id_ ? `${id_} anos` : "", r.cand.cnh ? `CNH ${r.cand.cnh}` : "", r.arquivo?.tipo === "application/pdf" ? "currículo em PDF" : r.arquivo ? "currículo em foto" : ""].filter(Boolean).map(esc).join(" · ")}</small></div></td>
+            <td><span class="bt-avatar">${esc(r.cand.nome.split(" ").filter((p) => p.length > 2).slice(0, 2).map((p) => p[0]).join(""))}</span><div class="bt-nome"><b>${esc(r.cand.nome)}</b>${rs.outros > 0 ? ` <span class="bt-dup" title="Mesma pessoa em outro envio">⚠ ${rs.outros + 1} envios</span>` : ""}${(() => { const oo = outrasObras(x), oc = outrasObras(x, "cidade"); return oo.length ? ` <span class="bt-outra" title="${oc.length ? `Mesma pessoa em triagem ou processo em outra UGB de ${esc(cidadeDe(ugbDe(x)))}: combine antes de contratar` : "Mesma pessoa em processo em outra obra da região"}">${oc.length ? "⚠ mesma cidade: " : ""}também em ${esc(textoOutras(oo))}</span>` : ""; })()}${dl?.outra_cidade ? ` <span class="bt-inter" title="Intermunicipal">${esc(dl.cidade || "outra cidade")}${dl.valor ? ` · ${dinheiro(passagemMes(dl))}/mês` : ""}</span>` : ""}<small>${[r.cand.cidade, id_ ? `${id_} anos` : "", r.cand.cnh ? `CNH ${r.cand.cnh}` : "", r.arquivo?.tipo === "application/pdf" ? "currículo em PDF" : r.arquivo ? "currículo em foto" : ""].filter(Boolean).map(esc).join(" · ")}</small></div></td>
             <td>${chipVinculo(r)}${r.setor ? `<span class="bt-setor">${esc(r.setor)}</span> ` : ""}<b>${esc(T.rotFuncao(funcaoDe(r)))}</b>${r.funcao_definida ? ` <small class="bt-tag">definida pelo RH</small>` : ""}<div class="bt-ader"><i style="width:${a}%; background:${a >= 60 ? "#2E9E5B" : a >= 35 ? "#E8B33A" : "#D64545"}"></i></div><small>${r.triagem?.sem_texto ? "foto: ler o texto na ficha" : `${a}% de aderência`}${r.cand.funcao_desejada && r.cand.funcao_desejada !== funcaoDe(r) ? ` · quer ${esc(T.rotFuncao(r.cand.funcao_desejada).toLowerCase())}` : ""}</small></td>
             <td>${esc(r.cand.telefone)}<small>${esc(r.origem)}</small></td>
             <td>${dataBR(x.criado_em)}</td>
@@ -1571,7 +1573,7 @@
             <small class="bt-ficha-sub">${[esc(T.rotFuncao(f)), zap.length >= 10 ? `<a href="https://wa.me/55${zap.replace(/^55/, "")}" target="_blank" rel="noopener">${esc(c.telefone)}</a>` : esc(c.telefone), r.indicacao ? `indicado por <b>${esc(r.indicacao)}</b>` : ""].filter(Boolean).join(" · ")}</small></div>
           <button type="button" class="bt-fechar" id="bt-fechar" aria-label="Fechar">✕</button>
         </div>
-        ${(() => { const oo = outrasObras(item); return oo.length ? `<div class="bt-aviso-ficha ruim" role="status">⚠ Esta pessoa também está em processo em outra obra da região: ${esc(textoOutras(oo))}. Combine com a outra obra antes de avançar.</div>` : ""; })()}
+        ${(() => { const oo = outrasObras(item); return oo.length ? `<div class="bt-aviso-ficha ruim" role="status">⚠ Esta pessoa também está em processo em outra ${outrasObras(item, "cidade").length ? `UGB da mesma cidade (${esc(cidadeDe(ugbDe(item)))})` : "obra da região"}: ${esc(textoOutras(oo))}. Combine com a outra obra antes de avançar, para não haver choque na contratação.</div>` : ""; })()}
         ${ac.bloqueio || rs.outros > 0 ? `<div class="bt-alerta">${ac.bloqueio ? `${esc(ac.bloqueio)}` : ""}${rs.outros > 0 ? `<div>⚠ Esta pessoa tem ${rs.outros} outro(s) envio(s) no banco (mesmo CPF, telefone ou e-mail).</div>` : ""}</div>` : ""}
         ${avisoFicha ? `<div class="bt-aviso-ficha${avisoFicha.startsWith("⚠") ? " ruim" : ""}" role="status">${avisoFicha}</div>` : ""}
         <nav class="bt-abas" role="tablist" aria-label="Etapas do processo">${ABAS.map(([k, rot]) => `<button type="button" role="tab" data-aba="${k}" aria-selected="${k === aba}">${rot}${k === passo ? `<i class="bt-aba-ponto" title="Etapa atual"></i>` : ""}</button>`).join("")}</nav>
