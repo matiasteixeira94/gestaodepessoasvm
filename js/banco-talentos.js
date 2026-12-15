@@ -407,7 +407,7 @@
     content.querySelectorAll("[data-setor-funcao]").forEach((b) => b.addEventListener("click", () => { st.funcao = b.dataset.setorFuncao; st.etapa = ""; st.fase = ""; render(); document.getElementById("bt-lista")?.scrollIntoView({ behavior: "smooth" }); }));
     content.querySelectorAll("[data-etapa]").forEach((b) => b.addEventListener("click", () => { st.etapa = st.etapa === b.dataset.etapa ? "" : b.dataset.etapa; st.fase = ""; render(); }));
     content.querySelectorAll("[data-funcao]").forEach((b) => b.addEventListener("click", () => { st.funcao = st.funcao === b.dataset.funcao ? "" : b.dataset.funcao; render(); }));
-    content.querySelectorAll(".bt-pessoa, .bt-mov-nome").forEach((b) => b.addEventListener("click", () => abrirFicha(b.dataset.id)));
+    content.querySelectorAll(".bt-pessoa, .bt-mov-nome, .bt-sv-pessoa").forEach((b) => b.addEventListener("click", () => abrirFicha(b.dataset.id)));
     content.querySelectorAll(".bt-linha").forEach((tr) => {
       tr.addEventListener("click", () => abrirFicha(tr.dataset.id));
       tr.addEventListener("keydown", (e) => { if (e.key === "Enter") abrirFicha(tr.dataset.id); });
@@ -536,14 +536,19 @@
     const blocos = setores.map((k) => {
       const l = de(k), pessoas = l.reduce((s, q) => s + q.qtd, 0), feitas = l.reduce((s, q) => s + q.feitas.length, 0);
       return `<div class="bt-sv${setorVagaAberto === k ? " on" : ""}${pessoas ? "" : " vazio"}"><span>${esc(k)}</span>
-        <button type="button" class="bt-sv-num" data-setor-vaga="${esc(k)}" aria-expanded="${setorVagaAberto === k}"${pessoas ? "" : " disabled"} title="Ver as funções solicitadas">${pessoas}</button>
+        <button type="button" class="bt-sv-num" data-setor-vaga="${esc(k)}" aria-expanded="${setorVagaAberto === k}"${pessoas ? "" : " disabled"} title="Ver as funções solicitadas e quem foi contratado">${pessoas}</button>
         <small>${l.length ? `${l.length} solicitação(ões) · ${pessoas - feitas ? `faltam ${pessoas - feitas}` : "todas preenchidas"}` : "nenhuma solicitação"}</small></div>`;
     }).join("");
     let detalhe = "";
     if (setorVagaAberto && de(setorVagaAberto).length) {
       const porF = new Map();
-      de(setorVagaAberto).forEach((q) => { const g = porF.get(q.funcao) ?? { qtd: 0, feitas: 0, n: 0 }; g.qtd += q.qtd; g.feitas += q.feitas.length; g.n++; porF.set(q.funcao, g); });
-      detalhe = `<div class="bt-sv-det"><div class="bt-docs-grupo">Funções solicitadas · ${esc(setorVagaAberto)}</div><ul>${[...porF].sort((a, b) => b[1].qtd - a[1].qtd).map(([f, g]) => `<li><button type="button" class="bt-atalho" data-setor-funcao="${f}" title="Ver os candidatos desta função">${esc(T.rotFuncao(f))}</button> ${flagFuncao(f)} <b>${g.qtd}</b> pessoa(s) · ${g.feitas} contratada(s) · <b class="bt-vaga-faltam">faltam ${Math.max(0, g.qtd - g.feitas)}</b></li>`).join("")}</ul></div>`;
+      de(setorVagaAberto).forEach((q) => { const g = porF.get(q.funcao) ?? { qtd: 0, feitas: 0, n: 0, gente: [] }; g.qtd += q.qtd; g.feitas += q.feitas.length; g.gente.push(...q.feitas); g.n++; porF.set(q.funcao, g); });
+      // quem foi contratado para as vagas deste setor (pedido de 15/12): para distribuir as pessoas nos setores
+      const contratados = [...porF.values()].flatMap((g) => g.gente).sort((a, b) => String(contratadoEm(a)).localeCompare(String(contratadoEm(b))));
+      const pessoaHtml = (x) => `<button type="button" class="bt-sv-pessoa" data-id="${x.id}" title="Abrir ficha"><b>${esc(x.r.cand.nome)}</b><small>${esc(T.rotFuncao(funcaoDe(x.r)))} · contratado em ${dataBR(contratadoEm(x))}${x.r.cand.telefone ? ` · ${esc(x.r.cand.telefone)}` : ""}</small></button>`;
+      detalhe = `<div class="bt-sv-det"><div class="bt-docs-grupo">Funções solicitadas · ${esc(setorVagaAberto)}</div><ul>${[...porF].sort((a, b) => b[1].qtd - a[1].qtd).map(([f, g]) => `<li><button type="button" class="bt-atalho" data-setor-funcao="${f}" title="Ver os candidatos desta função">${esc(T.rotFuncao(f))}</button> ${flagFuncao(f)} <b>${g.qtd}</b> pessoa(s) · ${g.feitas} contratada(s) · <b class="bt-vaga-faltam">faltam ${Math.max(0, g.qtd - g.feitas)}</b></li>`).join("")}</ul>
+        <div class="bt-docs-grupo" style="margin-top:12px;">Contratados para estas vagas · ${contratados.length}</div>
+        ${contratados.length ? `<div class="bt-sv-gente">${contratados.map(pessoaHtml).join("")}</div>` : `<p class="footnote" style="margin:4px 0 0;">Ninguém contratado ainda para as vagas deste setor.</p>`}</div>`;
     }
     return `<div class="card bt-setores-vaga"><div class="section-head" style="margin-bottom:10px;"><h2>Solicitações de vaga por setor · ${UGB}</h2><span class="chip chip-neutral">${total} pessoa(s) solicitada(s)</span></div>
       <div class="bt-sv-grade">${blocos}</div>${detalhe}
