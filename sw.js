@@ -3,7 +3,7 @@
 // desatualizado. O cache aqui existe só como fallback de instalação/offline;
 // toda resposta de rede bem-sucedida atualiza o cache, então o "offline"
 // nunca fica preso numa versão antiga por muito tempo.
-const CACHE_NAME = "gestao-pessoas-v5";
+const CACHE_NAME = "gestao-pessoas-v6";
 const CORE_ASSETS = [
   "inicio.html",
   "selecionar-obra.html",
@@ -16,6 +16,7 @@ const CORE_ASSETS = [
   "js/talentos-comum.js",
   "js/talentos-entrevista.js",
   "js/form47.js",
+  "js/leitura-docs.js",
   "js/banco-talentos.js",
   "manifest.json",
   "assets/icons/icon-192.png",

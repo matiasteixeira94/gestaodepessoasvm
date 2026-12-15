@@ -1328,6 +1328,31 @@
   // o que o RH corrigiu (r.cadastro guarda só o que difere) < o que está digitado.
   const F47 = window.FORM47;
   const rascunho47 = new Map(), aberto47 = new Set();
+  // leitura automática dos documentos enviados (pedido de 15/12): id -> { campo: documento de onde veio }
+  const lidos47 = new Map(), aviso47 = new Map(), LD = window.LEITURA_DOCS;
+  async function workerOcr() {
+    if (!window.Tesseract) await new Promise((ok, erro) => { const s = document.createElement("script"); s.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"; s.onload = ok; s.onerror = erro; document.head.append(s); });
+    return window.Tesseract.createWorker("por");
+  }
+  // texto de um arquivo enviado: PDF com texto pelo pdf.js; foto ou PDF escaneado por OCR
+  async function textoDoArquivo(arq, worker) {
+    if (arq.tipo === "application/pdf") {
+      const doc = await (await T.pdfjs()).getDocument({ data: T.d64(arq.b64) }).promise, n = Math.min(doc.numPages, 3);
+      let txt = "";
+      for (let i = 1; i <= n; i++) txt += (await (await doc.getPage(i)).getTextContent()).items.map((x) => x.str + (x.hasEOL ? "\n" : " ")).join("") + "\n";
+      if (txt.replace(/\s/g, "").length > 40) return txt;
+      const w = await worker(); txt = "";
+      for (let i = 1; i <= n; i++) {
+        const pg = await doc.getPage(i), v0 = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: 2000 / Math.max(v0.width, v0.height) });
+        const c = Object.assign(document.createElement("canvas"), { width: Math.round(vp.width), height: Math.round(vp.height) });
+        const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+        await pg.render({ canvasContext: g, viewport: vp }).promise;
+        txt += (await w.recognize(c)).data.text + "\n";
+      }
+      return txt;
+    }
+    return (await (await worker()).recognize(new Blob([T.d64(arq.b64)], { type: "image/jpeg" }))).data.text;
+  }
   const PARENTESCO_47 = { "Mãe": "Mãe", "Pai": "Pai", "Cônjuge / companheiro(a)": "Conjuge", "Filho(a)": "Filho(a)", "Irmão(ã)": "Irmão(a)", "Avô / avó": "Avó/Avô", "Tio(a)": "Tio(a)" };
   function derivado47(item) {
     const r = item.r, c = r.cand, d = docsDe(item).dados || {}, it = docsDe(item).itens || {}, dl = r.deslocamento || {};
@@ -1348,7 +1373,7 @@
     const v = valores47(item), cand = item.r.cadastro_cand || {}, falta = F47.faltando(v), rc = prazoRecife(docsDe(item)), editando = rascunho47.has(item.id);
     const total = F47.CAMPOS.filter((c) => c.obrig).length;
     const campo = (c) => {
-      const val = v[c.id] ?? "", deCand = cand[c.id] && !(item.r.cadastro || {})[c.id] ? ` <small class="bt-tag" title="Preenchido pelo candidato no link">candidato</small>` : "";
+      const val = v[c.id] ?? "", lido = lidos47.get(item.id)?.[c.id], deCand = lido && rascunho47.get(item.id)?.[c.id] === val ? ` <small class="bt-tag bt-tag-doc" title="Lido do documento enviado: confira">lido: ${esc(lido)}</small>` : cand[c.id] && !(item.r.cadastro || {})[c.id] ? ` <small class="bt-tag" title="Preenchido pelo candidato no link">candidato</small>` : "";
       const input = c.tipo === "lista" ? `<select class="select" data-f47="${c.id}"><option value=""></option>${F47.LISTAS[c.lista].map((o) => `<option${String(val).toLowerCase() === o.toLowerCase() ? " selected" : ""}>${esc(o)}</option>`).join("")}</select>`
         : c.tipo === "data" ? `<input type="date" class="select" data-f47="${c.id}" min="1900-01-01" max="2099-12-31" value="${esc(/^\d{4}-\d{2}-\d{2}$/.test(val) ? val : "")}" />`
         : `<input class="select" data-f47="${c.id}" value="${esc(val)}" maxlength="120"${c.tipo === "num" ? ' inputmode="numeric"' : c.tipo === "email" ? ' type="email"' : ""} />`;
@@ -1358,6 +1383,8 @@
       <summary><h4>Ficha de cadastro · FORM 47</h4><span class="bt-docs-resumo">${total - falta.length}/${total} obrigatórios${rc ? ` · Recife ${rc.enviado ? "✓ enviada" : `até ${rc.limite.toLocaleDateString("pt-BR")}`}` : ""}</span></summary>
       <p class="footnote" style="margin:0 0 10px;">Já vem preenchida com o que o sistema sabe e com o que o candidato mandou pelo link. Confira com os documentos e baixe a planilha para mandar a Recife: na planilha tudo sai em MAIÚSCULAS e sem pontuação.</p>
       ${rc ? `<p class="${rc.vencido ? "bt-aviso" : "footnote"}" style="margin:0 0 10px;">Envio para Recife: até <b>${rc.limite.toLocaleDateString("pt-BR")}</b> (${T.DIAS_RECIFE} dias antes da admissão)${rc.vencido ? " · ATRASADO" : ""}${rc.enviado ? ` · ✓ enviada em ${dataBR(`${rc.enviado}T12:00:00`)}` : ""}</p>` : `<p class="footnote" style="margin:0 0 10px;">Informe a admissão prevista no checklist (FORM 26) para calcular o prazo de envio a Recife (${T.DIAS_RECIFE} dias antes).</p>`}
+      <div class="bt-f47-ler"><button type="button" class="btn" id="bt-f47-ler">${ic("conversa")}Ler os documentos enviados e preencher</button><small class="footnote">Lê RG, CPF, CNH, título, PIS/carteira de trabalho, comprovante de residência, cartão do SUS, reservista, comprovante bancário e certidão. Só preenche campos vazios; confira cada um (marcado com "lido") e salve.</small></div>
+      ${aviso47.get(item.id) ? `<p class="bt-aviso" style="margin:0 0 10px;">${aviso47.get(item.id)}</p>` : ""}
       ${F47.GRUPOS.map((g) => `<div class="bt-docs-grupo">${esc(g)}</div><div class="bt-docs-dados">${F47.CAMPOS.filter((c) => c.grupo === g).map(campo).join("")}</div>`).join("")}
       ${falta.length ? `<p class="bt-docs-falta"><b>Faltam ${falta.length} obrigatório(s):</b> ${falta.map((c) => esc(c.rot)).join(" · ")}</p>` : `<p class="bt-docs-ok">✓ Todos os campos obrigatórios preenchidos.</p>`}
       <div class="bt-docs-acoes">
@@ -1382,7 +1409,41 @@
     document.getElementById("bt-f47-salvar").addEventListener("click", () => {
       const base = base47(item), todos = { ...(item.r.cadastro || {}), ...(rascunho47.get(item.id) || {}) };
       const dif = Object.fromEntries(Object.entries(todos).filter(([k, v]) => String(v ?? "").trim() !== String(base[k] ?? "").trim()));
-      salvar(item, (n) => { n.cadastro = dif; }, "Ficha de cadastro (FORM 47) atualizada", () => { rascunho47.delete(item.id); });
+      salvar(item, (n) => { n.cadastro = dif; }, "Ficha de cadastro (FORM 47) atualizada", () => { rascunho47.delete(item.id); lidos47.delete(item.id); aviso47.delete(item.id); });
+    });
+    document.getElementById("bt-f47-ler").addEventListener("click", async (ev) => {
+      const b = ev.currentTarget; b.disabled = true;
+      let w = null;
+      try {
+        if (!recebidos.has(item.id)) recebidos.set(item.id, (await T.api(null, { acao: "docs_recebidos", id: item.id, token: acesso.token })).arquivos || []);
+        const porDoc = {};
+        (recebidos.get(item.id) || []).forEach((a) => { if (LD.DOCS.includes(a.doc)) (porDoc[a.doc] ??= []).push(a.nome); });
+        const docs = Object.keys(porDoc);
+        if (!docs.length) { msg47("O candidato ainda não enviou documentos pelo link (RG, CPF, comprovante de residência…)."); b.disabled = false; return; }
+        const atual = valores47(item), sug = {}, origem = {}, difs = [];
+        const norm = (k, x) => (k === "cpf" ? String(x).replace(/\D/g, "") : T.semAcento(String(x)).toUpperCase().replace(/[^A-Z0-9]/g, ""));
+        try {
+          for (const [i, d] of docs.entries()) {
+            msg47(`Lendo ${rotRecebido(d)} (${i + 1} de ${docs.length})… a primeira leitura demora uns 30 segundos.`);
+            let texto = "";
+            for (const nome of porDoc[d].slice(-3)) { // frente e verso: até os 3 últimos arquivos
+              const arq = await abrirDoc(item.id, nome);
+              if (arq?.b64) texto += "\n" + (await textoDoArquivo(arq, async () => (w ??= await workerOcr())));
+            }
+            for (const [k, val] of Object.entries(LD.ler(d, texto))) {
+              if (!F47.POR_ID[k]) continue;
+              const tem = String(atual[k] ?? "").trim(), rot = rotRecebido(d).replace(/ \(.*\)$/, "");
+              if (!tem) { if (!(k in sug)) { sug[k] = val; origem[k] = rot; } }
+              else if (["cpf", "nascimento", "mae", "pai"].includes(k) && norm(k, tem) !== norm(k, val)) difs.push(`${F47.POR_ID[k].rot}: no ${rot} está ${k === "nascimento" ? dataBR(`${val}T12:00:00`) : val}, na ficha está ${k === "nascimento" && /^\d{4}-/.test(tem) ? dataBR(`${tem}T12:00:00`) : tem}`);
+            }
+          }
+        } finally { if (w) await w.terminate(); }
+        const n = Object.keys(sug).length;
+        if (n) { rascunho47.set(item.id, { ...rascunho47.get(item.id), ...sug }); lidos47.set(item.id, { ...lidos47.get(item.id), ...origem }); }
+        aviso47.set(item.id, `${n ? `✓ ${n} campo(s) preenchido(s) pelos documentos (marcados com "lido"). Confira cada um com o documento e clique em Salvar ficha.` : "Os documentos não trouxeram nenhum campo novo: o que deu para ler já estava preenchido."}${difs.length ? ` <b>⚠ Diferente do que está na ficha, confira:</b> ${difs.map(esc).join(" · ")}` : ""}`);
+        aberto47.add(item.id);
+        abrirFicha(item.id, "#bt-f47-det");
+      } catch (e) { if (w) await w.terminate().catch(() => {}); msg47(`⚠ Não consegui ler os documentos: ${e.message}`); b.disabled = false; }
     });
     document.getElementById("bt-f47-baixar").addEventListener("click", async (ev) => {
       const b = ev.currentTarget; b.disabled = true; msg47("Gerando a planilha…");
