@@ -3,7 +3,7 @@
 // desatualizado. O cache aqui existe só como fallback de instalação/offline;
 // toda resposta de rede bem-sucedida atualiza o cache, então o "offline"
 // nunca fica preso numa versão antiga por muito tempo.
-const CACHE_NAME = "gestao-pessoas-v8";
+const CACHE_NAME = "gestao-pessoas-v9";
 const CORE_ASSETS = [
   "inicio.html",
   "selecionar-obra.html",

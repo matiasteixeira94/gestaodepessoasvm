@@ -285,7 +285,7 @@ window.TALENTOS = (() => {
 
   // Setor (pedido de 08/12): quem classifica é o RH, na ficha.
   // mão de obra direta (executa a obra) ou indireta (apoio); o RH pode trocar na ficha
-  const INDIRETAS = ["servicos_gerais", "aux_suprimentos", "jovem_aprendiz"], VINCULOS = ["Direto", "Indireto"];
+  const INDIRETAS = ["aux_suprimentos", "jovem_aprendiz"] /* serviços gerais é direto (15/12) */, VINCULOS = ["Direto", "Indireto"];
   const vinculoDaFuncao = (k) => (INDIRETAS.includes(k) ? "Indireto" : "Direto");
   const SETORES = ["INFRA", "UDE", "PRODUÇÃO", "GESTÃO"];
 
