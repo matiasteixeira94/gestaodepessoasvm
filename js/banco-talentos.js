@@ -317,7 +317,6 @@
           <div class="vg-eyebrow"><span class="vg-pulso"></span>Banco de Talentos · ${UGB}</div>
           <div class="bt-hero-num"><b>${legiveis.length}</b><span>inscrito${legiveis.length === 1 ? "" : "s"}${st.de || st.ate ? " no período" : ""}</span></div>
           <div class="vg-meta">
-            <div>Entrevistados<strong>${legiveis.filter(passouEntrevista).length}</strong>${cont.verificacao + cont.entrevista + cont.teste} em processo agora</div>
             <div>Contratados<strong>${cont.contratado}</strong>${cont.documentacao ? `${cont.documentacao} em documentação` : "no período"}</div>
             <div>Desistentes<strong>${cont.desistiu}</strong>${legiveis.length ? `${((cont.desistiu / legiveis.length) * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}% dos inscritos` : "—"}</div>
           </div>
