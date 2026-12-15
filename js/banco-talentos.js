@@ -536,15 +536,36 @@
     entrevista: { rot: `Reprovado na entrevista (bloqueia ${T.MESES_BLOQUEIO} meses)`, hist: "Reprovado na entrevista (currículo em papel)" },
     eliminado: { rot: "Eliminado (não participa mais)", hist: "Reprovado em seleção anterior (currículo em papel)" },
   };
+  // PDF escaneado (pedido de 15/12): cada página vira uma pessoa; nome, WhatsApp e nascimento
+  // saem do texto lido (OCR) e o RH confere na lista antes de cadastrar
+  const NAO_NOME = /curr[ií]cul|vitae|dados|pessoa|objetiv|experi|endere|brasileir|solteir|casad|forma[cç]|escolar|telefone|celular|e-?mail|nascimento|bairro|rua\b|av\.|cidade|perfil|profissional|qualifica|refer|idade|estado civil|cursos?\b|informa|habilidade|resumo|contato|empresa|cargo|per[ií]odo|ensino|completo|disponib|caruaru|pernambuco|\bpe\b|indica[cç]|servi[cç]o|gerais|engenharia|constru|ltda|sexo|masculino|feminino|auxiliar|carga|descarga|estoquista|local\b|viana|moura|mestre|obras?\b|trabalho|aut[oô]nomo|profiss|prestadora|ajudante|geral\b|nordeste|pedreiro|servente|t[eé]cnic|administra|operador|motorista|pintor|eletricista|marceneiro|carpinteiro|armador|soldador|vendedor|atendente|repositor|porteiro|vigilante|zelador|gar[cç]om|cozinh|limpeza|recomenda|data\b|portas|plast|senior|dedica/i;
+  function dadosDaPagina(texto) {
+    const CONECT = /^(da|de|do|das|dos|e)$/i;
+    const limpa = (l) => { const w = l.replace(/[^\p{L}\s'-]/gu, " ").replace(/\s+/g, " ").trim().split(" ");
+      while (w.length && ((w[0].length <= 2 && !CONECT.test(w[0])) || /^\p{Ll}/u.test(w[0]))) w.shift();
+      while (w.length && ((w.at(-1).length <= 2 && !CONECT.test(w.at(-1))) || (/^\p{Ll}/u.test(w.at(-1)) && !CONECT.test(w.at(-1))))) w.pop();
+      return w.join(" "); };
+    const eNome = (l) => { const w = l.split(" "), grandes = w.filter((x) => !CONECT.test(x));
+      return w.length >= 2 && w.length <= 7 && grandes.length >= 2 && !NAO_NOME.test(l) && grandes.every((x) => /^\p{Lu}/u.test(x) && x.length >= 2); };
+    const nome = texto.split(/\n/).filter((l) => !/@|\.com|gmail|hotmail/i.test(l)).map(limpa).filter(Boolean).slice(0, 30).find(eNome) ?? "";
+    const tel = (texto.match(/\(?\b([1-9][1-9])\)?[\s.]*9?[\s.]*\d{4}[\s.-]?\d{4}\b/) || texto.match(/\b9[\s.]?\d{4}[\s.-]?\d{4}\b/) || [""])[0];
+    const dig = tel.replace(/\D/g, ""), fone = dig.length === 11 ? `(${dig.slice(0, 2)}) ${dig.slice(2, 7)}-${dig.slice(7)}` : dig.length === 10 ? `(${dig.slice(0, 2)}) ${dig.slice(2, 6)}-${dig.slice(6)}` : dig.length === 9 ? `(81) ${dig.slice(0, 5)}-${dig.slice(5)}` : tel;
+    // nascimento: só ano entre 1940 e 2010 (as outras datas do currículo são de empregos e cursos)
+    const nasc = [...texto.matchAll(/\b\d{2}\/\d{2}\/(\d{4})\b/g)].find((d) => d[1] >= "1940" && d[1] <= "2010")?.[0] ?? "";
+    return { nome: nome.toUpperCase(), tel: fone, nasc };
+  }
   function lerLinhasImport(texto) {
     return texto.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !/^nome\s*[;\t]/i.test(l)).map((l) => {
+      // "pág 3: NOME; ..." liga a linha à página 3 do PDF; "pág 11+19:" junta duas páginas
+      const mk = l.match(/^p[áa]g(?:ina)?\.?\s*([\d+\s,e]+?)\s*[:|]\s*/i), pags = mk ? [...mk[1].matchAll(/\d+/g)].map((n) => +n[0]) : null;
+      if (mk) l = l.slice(mk[0].length);
       const [nome = "", tel = "", nasc = "", funcao = "", indicacao = "", obs = ""] = l.split(/\s*[;\t]\s*/);
       const d = nasc.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/), fn = T.semAcento(funcao);
       const fk = !fn ? "" : /pratico|poli/.test(fn) ? "servente_poli" : T.FUNCOES.find((f) => f.k && fn.includes(T.semAcento(f.rot)))?.k ?? "";
       const cand = { nome: nome.replace(/\s+/g, " ").trim(), telefone: tel.trim(), nascimento: d ? `${d[3]}-${d[2].padStart(2, "0")}-${d[1].padStart(2, "0")}` : "" };
       const ch = new Set(T.chavesPessoa(cand));
       const existe = ch.size ? itens.find((x) => !x.ilegivel && T.chavesPessoa(x.r.cand).some((k) => ch.has(k))) : null;
-      return { cand, funcao, fk, indicacao: indicacao.trim(), obs: obs.trim(), existe, erro: cand.nome.split(" ").length < 2 ? "nome incompleto" : String(tel).replace(/\D/g, "").length < 10 ? "WhatsApp sem DDD" : "" };
+      return { cand, funcao, fk, indicacao: indicacao.trim(), obs: obs.trim(), existe, pags, erro: cand.nome.split(" ").length < 2 ? "nome incompleto" : String(tel).replace(/\D/g, "").length < 10 ? "WhatsApp sem DDD" : "" };
     });
   }
   function importarEliminados() {
@@ -552,13 +573,13 @@
     modal.innerHTML = `<div class="bt-fundo" id="bt-fundo"></div><div class="bt-qr-box bt-import-box" role="dialog" aria-label="Cadastrar currículos de papel">
       <button type="button" class="bt-fechar" id="bt-i-fechar" aria-label="Fechar">✕</button>
       <div class="card-title">Cadastrar currículos de papel · ${UGB}</div>
-      <label class="bt-campo"><span>Pacote com os currículos escaneados (.json), se tiver</span><input type="file" class="select" id="bt-i-pacote" accept=".json,application/json" /></label>
+      <label class="bt-campo"><span>Currículos escaneados: PDF (uma pessoa por página) ou pacote .json</span><input type="file" class="select" id="bt-i-pacote" accept=".pdf,application/pdf,.json,application/json" multiple /></label>
       <p class="footnote" style="margin:0;">Ou cole a lista, uma pessoa por linha: <b>Nome; WhatsApp; Nascimento; Função; Quem indicou; Observação</b>. Só nome e WhatsApp são obrigatórios.</p>
       <label class="bt-campo"><span>Lista</span><textarea class="select" id="bt-i-txt" rows="8" placeholder="JOSÉ DA SILVA; (81) 99999-0000; 01/02/1990; Servente; Edson (Infra); Belo Jardim"></textarea></label>
       <label class="bt-campo"><span>Situação de quem está na lista colada</span><select class="select" id="bt-i-sit">${Object.entries(SITUACOES_PAPEL).map(([k, s]) => `<option value="${k}"${k === "triagem" ? " selected" : ""}>${esc(s.rot)}</option>`).join("")}</select></label>
       <div id="bt-i-previa"></div>
       <div class="bt-docs-acoes"><button type="button" class="btn btn-primary" id="bt-i-ok" disabled>Cadastrar</button><span class="footnote" id="bt-i-msg" role="status"></span></div></div>`;
-    let fila = [], pacote = null, rodando = false;
+    let fila = [], pacote = null, paginas = null, rodando = false;
     const fechar = () => { if (!rodando) modal.innerHTML = ""; };
     document.getElementById("bt-fundo").onclick = fechar;
     document.getElementById("bt-i-fechar").onclick = fechar;
@@ -567,6 +588,14 @@
       fila = lerLinhasImport(txt.value);
       // pacote: cada linha traz a própria situação, o currículo e o texto lido
       fila.forEach((x, i) => { const p = pacote?.[i]; x.sit = p && p.linha.split(";")[0].trim() === x.cand.nome ? p.situacao : sit.value; x.cv = p?.cv; x.texto = p?.texto ?? ""; });
+      // PDF: a linha diz de quais páginas é o currículo
+      if (paginas) fila.forEach((x) => {
+        const pgs = (x.pags ?? []).map((n) => paginas[n - 1]).filter(Boolean);
+        if (!pgs.length) { x.erro ||= "sem página (comece a linha com pág N:)"; return; }
+        x.texto = pgs.map((g) => g.texto).join("\n");
+        x.cv = pgs.length === 1 ? { nome: `curriculo-pag${x.pags[0]}.jpg`, tipo: "image/jpeg", b64: T.b64(pgs[0].jpeg) }
+          : { nome: `curriculo-pag${x.pags.join("-")}.pdf`, tipo: "application/pdf", b64: T.b64(T.pdfDeJpegs(pgs)) };
+      });
       const bons = fila.filter((x) => !x.erro);
       const sitDe = (x) => (!x.existe ? `novo · <b>${esc(SITUACOES_PAPEL[x.sit].rot)}</b>` : x.sit === "triagem" ? `já está no banco (${esc(T.ETAPAS[etapaVista(x.existe)]?.rot ?? "")}): não muda` : `já no banco (${esc(T.ETAPAS[etapaVista(x.existe)]?.rot ?? "")}) → <b>${esc(SITUACOES_PAPEL[x.sit].rot)}</b>`);
       document.getElementById("bt-i-previa").innerHTML = fila.length ? `<div class="table-wrap" style="max-height:300px;"><table class="data"><thead><tr><th>Nome</th><th>WhatsApp</th><th>Função</th><th>Indicação</th><th>Currículo</th><th>Situação</th></tr></thead><tbody>
@@ -575,10 +604,12 @@
       const conta = (k) => bons.filter((x) => x.sit === k).length;
       m.textContent = fila.length ? `${bons.length} de ${fila.length} prontas: ${Object.keys(SITUACOES_PAPEL).map((k) => conta(k) ? `${conta(k)} ${SITUACOES_PAPEL[k].rot.split(" (")[0].toLowerCase()}` : "").filter(Boolean).join(", ")}.` : "";
     };
-    txt.addEventListener("input", () => { pacote = null; atualizar(); });
+    txt.addEventListener("input", () => { pacote = null; if (paginas && !/^\s*p[áa]g/im.test(txt.value)) paginas = null; atualizar(); });
     sit.addEventListener("change", atualizar);
     document.getElementById("bt-i-pacote").addEventListener("change", async (ev) => {
-      const f = ev.target.files[0]; if (!f) return;
+      const fs = [...ev.target.files]; if (!fs.length) return;
+      const f = fs[0];
+      if (fs.some((x) => x.type === "application/pdf" || /\.pdf$/i.test(x.name))) { await lerPdfs(fs.filter((x) => x.type === "application/pdf" || /\.pdf$/i.test(x.name))); return; }
       try {
         const j = JSON.parse(await f.text());
         if (!Array.isArray(j.pessoas)) throw new Error("não é um pacote de currículos");
@@ -587,6 +618,34 @@
         atualizar();
       } catch (e) { m.textContent = `⚠ Não consegui ler o pacote: ${e.message}`; }
     });
+    async function lerPdfs(arqs) {
+      const inp = document.getElementById("bt-i-pacote");
+      rodando = true; ok.disabled = true; inp.disabled = true; pacote = null;
+      try {
+        m.textContent = "Abrindo o PDF…";
+        if (!window.Tesseract) await new Promise((res, erro) => { const sc = document.createElement("script"); sc.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"; sc.onload = res; sc.onerror = erro; document.head.append(sc); });
+        const lib = await T.pdfjs(), docs = [];
+        for (const a of arqs) docs.push(await lib.getDocument({ data: new Uint8Array(await a.arrayBuffer()) }).promise);
+        const total = docs.reduce((n, d) => n + d.numPages, 0), w = await window.Tesseract.createWorker("por");
+        paginas = [];
+        try {
+          for (const d of docs) for (let i = 1; i <= d.numPages; i++) {
+            m.textContent = `Lendo a página ${paginas.length + 1} de ${total}… (cada uma leva alguns segundos; não feche a janela)`;
+            const pg = await d.getPage(i), v0 = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: 1700 / Math.max(v0.width, v0.height) });
+            const c = Object.assign(document.createElement("canvas"), { width: Math.round(vp.width), height: Math.round(vp.height) });
+            const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+            await pg.render({ canvasContext: g, viewport: vp }).promise;
+            const texto = (await w.recognize(c)).data.text;
+            const jpeg = new Uint8Array(await (await new Promise((res) => c.toBlob(res, "image/jpeg", 0.7))).arrayBuffer());
+            paginas.push({ texto, jpeg, w: c.width, h: c.height });
+          }
+        } finally { await w.terminate(); }
+        txt.value = paginas.map((g, i) => { const d = dadosDaPagina(g.texto); return `pág ${i + 1}: ${d.nome}; ${d.tel}; ${d.nasc}`; }).join("\n");
+        atualizar();
+        m.textContent += " Confira os nomes e WhatsApps na lista acima (a leitura do papel pode errar). Se um currículo tem 2 páginas, junte numa linha só: pág 11+19: NOME; WhatsApp; e apague a outra linha.";
+      } catch (e) { paginas = null; m.textContent = `⚠ Não consegui ler o PDF: ${e.message}`; }
+      finally { rodando = false; inp.disabled = false; }
+    }
     ok.onclick = async () => {
       const bons = fila.filter((x) => !x.erro && !(x.existe && (x.sit === "triagem" || etapaVista(x.existe) === x.sit || (x.sit === "entrevista" && etapaVista(x.existe) === "bloqueado"))));
       if (!bons.length) { m.textContent = "Nada a cadastrar: todos já estão no banco nessa situação."; return; }
