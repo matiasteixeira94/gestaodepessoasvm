@@ -345,7 +345,7 @@
         <div class="bt-barra">
           <input type="search" class="select" id="bt-busca" placeholder="Buscar nome, telefone, cidade, função, indicação…" value="${esc(st.busca)}" />
           <span class="bt-fases" role="group" aria-label="Fase">${[["", "Todas as fases"], ...Object.entries(T.FASES).map(([k, f]) => [k, f.rot])].map(([k, r]) => `<button type="button" data-fase="${k}" aria-pressed="${st.fase === k}">${esc(r)}</button>`).join("")}</span>
-          <select class="select" id="bt-funcao"><option value="">Todas as funções</option>${T.FUNCOES.map((f) => `<option value="${f.k}"${st.funcao === f.k ? " selected" : ""}>${esc(f.rot)} (${T.vinculoDaFuncao(f.k)})</option>`).join("")}</select>
+          <select class="select" id="bt-funcao"><option value="">Todas as funções</option>${opcoesFuncao(st.funcao)}</select>
           <select class="select" id="bt-vinculo" aria-label="Direto ou indireto"><option value="">Direto e indireto</option>${T.VINCULOS.map((v) => `<option value="${v}"${st.vinculo === v ? " selected" : ""}>${v} (${legiveis.filter((x) => vinculoDe(x.r) === v).length})</option>`).join("")}</select>
           <select class="select" id="bt-setor" aria-label="Setor"><option value="">Todos os setores</option>${[...T.SETORES, "-"].map((s) => `<option value="${s}"${st.setor === s ? " selected" : ""}>${s === "-" ? "Sem setor" : s} (${legiveis.filter((x) => (x.r.setor || "-") === s).length})</option>`).join("")}</select>
           <select class="select" id="bt-ordem">${[["recentes", "Mais recentes"], ["aderencia", "Maior aderência"], ["nome", "Nome"]].map(([k, r]) => `<option value="${k}"${st.ordem === k ? " selected" : ""}>${r}</option>`).join("")}</select>
@@ -468,7 +468,7 @@
     const nomes = (l) => l.map((x) => x.r.cand.nome.split(" ").slice(0, 2).join(" ")).join(", ");
     const ed = vagaEdit && vagaEdit !== "nova" ? vagas.lista.find((v) => v.id === vagaEdit) : null;
     const form = vagaEdit ? `<form class="bt-vaga-form" id="bt-vaga-form" autocomplete="off">
-        <label class="bt-campo"><span>Função</span><select class="select" name="funcao" required>${T.FUNCOES.map((f) => `<option value="${f.k}"${(ed?.funcao ?? st.funcao) === f.k ? " selected" : ""}>${esc(f.rot)} (${T.vinculoDaFuncao(f.k)})</option>`).join("")}</select></label>
+        <label class="bt-campo"><span>Função</span><select class="select" name="funcao" required>${opcoesFuncao(ed?.funcao ?? st.funcao)}</select></label>
         <label class="bt-campo"><span>Setor que solicitou</span><select class="select" name="setor" required><option value="">Escolha…</option>${T.SETORES.map((x) => `<option${(ed?.setor ?? st.setor) === x ? " selected" : ""}>${x}</option>`).join("")}</select></label>
         <label class="bt-campo"><span>Quantas pessoas</span><input type="number" class="select" name="qtd" min="1" max="500" step="1" inputmode="numeric" required value="${esc(ed?.qtd ?? "")}" /></label>
         <label class="bt-campo"><span>Aberta em <small>(conta quem for contratado a partir desta data)</small></span><input type="date" class="select" name="aberta_em" min="2020-01-01" max="2099-12-31" required value="${esc(ed?.aberta_em ?? hojeIso())}" /></label>
@@ -522,6 +522,12 @@
         else n.lista.push({ id: `${Date.now().toString(36)}-${crypto.getRandomValues(new Uint32Array(1))[0].toString(36)}`, ugb: UGB, ...dados, criada_em: new Date().toISOString(), criada_por: session.nome });
       }, `✓ Vaga de ${esc(T.rotFuncao(dados.funcao))} ${editando ? "alterada" : `aberta: ${qtd} pessoa(s)`}.`);
     });
+  }
+  // opções de função: as da triagem do currículo e os cargos oficiais (lista do RH de 15/12), em ordem alfabética
+  function opcoesFuncao(sel, sugerida) {
+    const op = (f) => `<option value="${f.k}"${sel === f.k ? " selected" : ""}>${esc(f.rot)} (${T.vinculoDaFuncao(f.k)})${f.k === sugerida ? " · sugerida" : ""}</option>`;
+    const ord = (l) => [...l].sort((a, b) => a.rot.localeCompare(b.rot, "pt-BR"));
+    return `<optgroup label="Funções da triagem">${T.FUNCOES.filter((f) => f.triagem !== false).map(op).join("")}</optgroup><optgroup label="Cargos (lista oficial)">${ord(T.FUNCOES.filter((f) => f.triagem === false)).map(op).join("")}</optgroup>`;
   }
   // ---------- solicitações de vaga por setor (pedido de 15/12) ----------
   // Cartão no topo: quantas pessoas cada setor pediu (vagas abertas da obra); clicar no
@@ -1626,7 +1632,7 @@
               <div class="bt-ader"><i style="width:${x.pontos}%; background:${x.pontos >= 60 ? "#2E9E5B" : x.pontos >= 35 ? "#E8B33A" : "#D64545"}"></i></div>
               <small>${esc(x.motivos.join(" · ") || "sem indícios no currículo")}</small></div>`).join("")}</div>
           <div class="bt-linha-acao">
-            <label class="bt-campo" style="flex:1;"><span>Função para este candidato</span><select class="select" id="bt-funcao-def">${T.FUNCOES.map((x) => `<option value="${x.k}"${x.k === f ? " selected" : ""}>${esc(x.rot)} · ${T.vinculoDaFuncao(x.k)}${x.k === r.triagem?.sugerida ? " (sugerida)" : ""}</option>`).join("")}</select></label>
+            <label class="bt-campo" style="flex:1;"><span>Função para este candidato</span><select class="select" id="bt-funcao-def">${opcoesFuncao(f, r.triagem?.sugerida)}</select></label>
             <button type="button" class="btn" id="bt-refazer" title="Recalcula com as regras atuais">Refazer triagem</button>
           </div>
         </section>

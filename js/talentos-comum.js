@@ -180,12 +180,69 @@ window.TALENTOS = (() => {
     { k: "servente", rot: "Servente", kw: ["servente", "ajudante", "auxiliar de obra", "ajudante geral", "auxiliar de pedreiro", "limpeza de obra", "carga e descarga", "massa", "betoneira"], nr: ["NR-18", "NR-35", "NR-06"] },
     { k: "servente_poli", rot: "Servente prático (com experiência) poli", kw: ["polivalente", "meio oficial", "meia colher", "alvenaria", "reboco", "assentamento", "pintura", "ceramica", "concreto", "forma", "armacao", "hidraulica"], nr: ["NR-18", "NR-35"] },
     { k: "pedreiro", rot: "Pedreiro", kw: ["pedreiro", "alvenaria", "tijolo", "bloco", "reboco", "chapisco", "emboco", "contrapiso", "fundacao", "radier", "concreto", "baldrame", "acabamento", "revestimento", "ceramica", "porcelanato", "azulejo", "rejunte", "assentamento de piso"], nr: ["NR-18", "NR-35"] },
-    { k: "servicos_gerais", rot: "Serviços gerais", kw: ["servicos gerais", "limpeza", "faxina", "conservacao", "zelador", "zeladoria", "copa", "copeira", "jardinagem", "portaria", "manutencao predial"], nr: ["NR-06"] },
-    { k: "aux_suprimentos", rot: "Auxiliar de suprimentos", kw: ["suprimentos", "almoxarifado", "almoxarife", "estoque", "estoquista", "conferente", "recebimento de material", "nota fiscal", "inventario", "controle de estoque", "compras", "excel", "logistica"], nr: ["NR-11"] },
+    { k: "servicos_gerais", rot: "Auxiliar de Serviços Gerais", v: "Direto", kw: ["servicos gerais", "limpeza", "faxina", "conservacao", "zelador", "zeladoria", "copa", "copeira", "jardinagem", "portaria", "manutencao predial"], nr: ["NR-06"] },
+    { k: "aux_suprimentos", rot: "Auxiliar de Suprimentos", v: "Direto", kw: ["suprimentos", "almoxarifado", "almoxarife", "estoque", "estoquista", "conferente", "recebimento de material", "nota fiscal", "inventario", "controle de estoque", "compras", "excel", "logistica"], nr: ["NR-11"] },
     { k: "pintor", rot: "Pintor", kw: ["pintor", "pintura", "massa corrida", "textura", "grafiato", "lixamento", "selador", "tinta", "emassamento"], nr: ["NR-18", "NR-35"] },
     { k: "eletricista", rot: "Eletricista", kw: ["eletricista", "eletrica", "instalacoes eletricas", "quadro de distribuicao", "fiacao", "disjuntor", "eletrotecnico", "eletrotecnica", "eletroduto", "tomada"], nr: ["NR-10", "NR-35"] },
     { k: "marceneiro", rot: "Marceneiro", kw: ["marceneiro", "marcenaria", "carpinteiro", "carpintaria", "moveis", "madeira", "mdf", "compensado", "porta", "rodape", "esquadria de madeira", "montador de moveis"], nr: ["NR-12", "NR-18"] },
-    { k: "jovem_aprendiz", rot: "Jovem aprendiz", kw: ["primeiro emprego", "ensino medio", "cursando", "estudante", "informatica", "pacote office"], nr: [] },
+    { k: "jovem_aprendiz", rot: "Jovem aprendiz", v: "Indireto", kw: ["primeiro emprego", "ensino medio", "cursando", "estudante", "informatica", "pacote office"], nr: [] },
+    // Cargos oficiais da empresa (lista do RH de 15/12/2026), com o vínculo de cada um.
+    // Entram para o RH escolher (função do candidato, vagas, filtros); a triagem
+    // automática do currículo continua sugerindo só as funções acima.
+    { k: "c_aprendiz_administrativo", rot: "Aprendiz Administrativo", v: "Indireto", kw: [], nr: [], triagem: false },
+    { k: "c_aprendiz_assistente_de_gerenciamento_de_obras", rot: "Aprendiz Assistente de Gerenciamento de Obras", v: "Indireto", kw: [], nr: [], triagem: false },
+    { k: "c_aprendiz_de_logistica", rot: "Aprendiz de Logística", v: "Indireto", kw: [], nr: [], triagem: false },
+    { k: "c_apontador_de_obra", rot: "Apontador de Obra", v: "Indireto", kw: [], nr: [], triagem: false },
+    { k: "c_assistente_administrativo_de_ugb", rot: "Assistente Administrativo de UGB", v: "Indireto", kw: [], nr: [], triagem: false },
+    { k: "c_assistente_de_pessoal", rot: "Assistente de Pessoal", v: "Indireto", kw: [], nr: [], triagem: false },
+    { k: "c_assistente_de_suprimentos", rot: "Assistente de Suprimentos", v: "Indireto", kw: [], nr: [], triagem: false },
+    { k: "c_assistente_de_suprimentos_de_canteiro", rot: "Assistente de Suprimentos de Canteiro", v: "Indireto", kw: [], nr: [], triagem: false },
+    { k: "c_assistente_de_suprimentos_de_container", rot: "Assistente de Suprimentos de Container", v: "Indireto", kw: [], nr: [], triagem: false },
+    { k: "c_assistente_de_suprimentos_de_controle", rot: "Assistente de Suprimentos de Controle", v: "Indireto", kw: [], nr: [], triagem: false },
+    { k: "c_auxiliar_administrativo_de_suprimentos_de_ugb", rot: "Auxiliar Administrativo de Suprimentos de UGB", v: "Indireto", kw: [], nr: [], triagem: false },
+    { k: "c_auxiliar_administrativo_e_pessoal", rot: "Auxiliar Administrativo e Pessoal", v: "Indireto", kw: [], nr: [], triagem: false },
+    { k: "c_auxiliar_de_gestao_de_saude_e_seguranca", rot: "Auxiliar de Gestão de Saúde e Segurança", v: "Indireto", kw: [], nr: [], triagem: false },
+    { k: "c_auxiliar_de_kit_s_e_ferramentas", rot: "Auxiliar de Kit's e Ferramentas", v: "Direto", kw: [], nr: [], triagem: false },
+    { k: "c_auxiliar_de_obra", rot: "Auxiliar de Obra", v: "Direto", kw: [], nr: [], triagem: false },
+    { k: "c_gerente_de_gestao_de_ugb", rot: "Gerente de Gestão de UGB", v: "Indireto", kw: [], nr: [], triagem: false },
+    { k: "c_gerente_de_infraestrutura", rot: "Gerente de Infraestrutura", v: "Indireto", kw: [], nr: [], triagem: false },
+    { k: "c_lider_de_dispositivos_especiais_de_infraestrutura", rot: "Líder de Dispositivos Especiais de Infraestrutura", v: "Indireto", kw: [], nr: [], triagem: false },
+    { k: "c_lider_de_infraestrutura", rot: "Líder de Infraestrutura", v: "Indireto", kw: [], nr: [], triagem: false },
+    { k: "c_operador_de_assistencia_tecnica", rot: "Operador de Assistência Técnica", v: "Direto", kw: [], nr: [], triagem: false },
+    { k: "c_operador_de_betoneira", rot: "Operador de Betoneira", v: "Direto", kw: [], nr: [], triagem: false },
+    { k: "c_operador_de_dumper", rot: "Operador de Dumper", v: "Direto", kw: [], nr: [], triagem: false },
+    { k: "c_operador_de_infraestrutura", rot: "Operador de Infraestrutura", v: "Direto", kw: [], nr: [], triagem: false },
+    { k: "c_operador_de_mini_carregadeira", rot: "Operador de Mini Carregadeira", v: "Direto", kw: [], nr: [], triagem: false },
+    { k: "c_operador_de_producao", rot: "Operador de Produção", v: "Direto", kw: [], nr: [], triagem: false },
+    { k: "c_operador_lider_de_assistencia_tecnica", rot: "Operador Líder de Assistência Técnica", v: "Direto", kw: [], nr: [], triagem: false },
+    { k: "c_operador_lider_de_infraestrutura", rot: "Operador Líder de Infraestrutura", v: "Direto", kw: [], nr: [], triagem: false },
+    { k: "c_pedreiro_de_producao", rot: "Pedreiro de Produção", v: "Direto", kw: [], nr: [], triagem: false },
+    { k: "c_pedreiro_lider_de_producao", rot: "Pedreiro Líder de Produção", v: "Direto", kw: [], nr: [], triagem: false },
+    { k: "c_servente_de_assistencia_tecnica", rot: "Servente de Assistência Técnica", v: "Direto", kw: [], nr: [], triagem: false },
+    { k: "c_servente_de_betoneira", rot: "Servente de Betoneira", v: "Direto", kw: [], nr: [], triagem: false },
+    { k: "c_servente_de_infraestrutura", rot: "Servente de Infraestrutura", v: "Direto", kw: [], nr: [], triagem: false },
+    { k: "c_servente_de_producao", rot: "Servente de Produção", v: "Direto", kw: [], nr: [], triagem: false },
+    { k: "c_servente_de_sustentabilidade", rot: "Servente de Sustentabilidade", v: "Direto", kw: [], nr: [], triagem: false },
+    { k: "c_servente_polivalente_de_assistencia_tecnica", rot: "Servente Polivalente de Assistência Técnica", v: "Direto", kw: [], nr: [], triagem: false },
+    { k: "c_servente_polivalente_de_infraestrutura", rot: "Servente Polivalente de Infraestrutura", v: "Direto", kw: [], nr: [], triagem: false },
+    { k: "c_servente_polivalente_de_producao", rot: "Servente Polivalente de Produção", v: "Direto", kw: [], nr: [], triagem: false },
+    { k: "c_staff_de_padronizacao_habitacao", rot: "Staff de Padronização - Habitação", v: "Indireto", kw: [], nr: [], triagem: false },
+    { k: "c_supervisor_de_acabamento", rot: "Supervisor de Acabamento", v: "Indireto", kw: [], nr: [], triagem: false },
+    { k: "c_supervisor_lider_de_acabamento_e_assistencia_tecnica", rot: "Supervisor Líder de Acabamento e Assistência Técnica", v: "Indireto", kw: [], nr: [], triagem: false },
+    { k: "c_supervisor_administrativo_de_ugb", rot: "Supervisor(a) Administrativo de UGB", v: "Indireto", kw: [], nr: [], triagem: false },
+    { k: "c_supervisor_de_assistencia_tecnica", rot: "Supervisor(a) de Assistência Técnica", v: "Indireto", kw: [], nr: [], triagem: false },
+    { k: "c_supervisor_de_dispositivos_especiais_de_infraestrutura", rot: "Supervisor(a) de Dispositivos Especiais de Infraestrutura", v: "Indireto", kw: [], nr: [], triagem: false },
+    { k: "c_supervisor_de_infraestrutura", rot: "Supervisor(a) de Infraestrutura", v: "Indireto", kw: [], nr: [], triagem: false },
+    { k: "c_supervisor_de_producao", rot: "Supervisor(a) de Produção", v: "Indireto", kw: [], nr: [], triagem: false },
+    { k: "c_supervisor_lider_de_producao", rot: "Supervisor(a) Líder de Produção", v: "Indireto", kw: [], nr: [], triagem: false },
+    { k: "c_supervisor_de_suprimento_de_controle", rot: "Supervisor(a) de Suprimento de Controle", v: "Indireto", kw: [], nr: [], triagem: false },
+    { k: "c_supervisor_de_suprimentos_de_canteiro", rot: "Supervisor(a) de Suprimentos de Canteiro", v: "Indireto", kw: [], nr: [], triagem: false },
+    { k: "c_supervisor_lider_de_suprimentos_de_obra", rot: "Supervisor(a) Líder de Suprimentos de Obra", v: "Indireto", kw: [], nr: [], triagem: false },
+    { k: "c_tecnico_lider_de_enfermagem", rot: "Técnico Líder de Enfermagem", v: "Indireto", kw: [], nr: [], triagem: false },
+    { k: "c_tecnico_lider_de_seguranca_do_trabalho_de_obra", rot: "Técnico Líder de Segurança do Trabalho de Obra", v: "Indireto", kw: [], nr: [], triagem: false },
+    { k: "c_tecnico_de_enfermagem", rot: "Técnico(a) de Enfermagem", v: "Indireto", kw: [], nr: [], triagem: false },
+    { k: "c_tecnico_de_seguranca_do_trabalho", rot: "Técnico(a) de Segurança do Trabalho", v: "Indireto", kw: [], nr: [], triagem: false },
+    { k: "c_tecnico_de_seguranca_do_trabalho_de_obra", rot: "Técnico(a) de Segurança do Trabalho de Obra", v: "Indireto", kw: [], nr: [], triagem: false },
   ];
   const LEGADO = { pedreiro_acab: "Pedreiro de acabamento", carpinteiro: "Carpinteiro", armador: "Armador", encanador: "Encanador (bombeiro hidráulico)", gesseiro: "Gesseiro", operador: "Operador de máquinas", serralheiro: "Serralheiro / soldador" };
 
@@ -237,7 +294,7 @@ window.TALENTOS = (() => {
     const nrsTexto = [...new Set((texto.match(/nr\s*-?\s*\d{1,2}/g) || []).map((x) => `NR-${x.replace(/\D/g, "").padStart(2, "0")}`))];
     const nrs = new Set([...cursos.filter((c) => c.startsWith("NR")), ...nrsTexto]);
     const cnh = cand.cnh || dadosDoCv(textoCv).cnh;
-    const lista = FUNCOES.map((f) => {
+    const lista = FUNCOES.filter((f) => f.triagem !== false).map((f) => {
       let p = 0; const motivos = [];
       // tira termos de OUTRA função que contêm o nome desta ("ajudante de pedreiro" não é pedreiro)
       const meus = TITULOS[f.k] || [];
@@ -285,8 +342,9 @@ window.TALENTOS = (() => {
 
   // Setor (pedido de 08/12): quem classifica é o RH, na ficha.
   // mão de obra direta (executa a obra) ou indireta (apoio); o RH pode trocar na ficha
-  const INDIRETAS = ["aux_suprimentos", "jovem_aprendiz"] /* serviços gerais é direto (15/12) */, VINCULOS = ["Direto", "Indireto"];
-  const vinculoDaFuncao = (k) => (INDIRETAS.includes(k) ? "Indireto" : "Direto");
+  const VINCULOS = ["Direto", "Indireto"];
+  // vínculo de cada função (lista do RH de 15/12): sem indicação, direto
+  const vinculoDaFuncao = (k) => FUNCOES.find((f) => f.k === k)?.v ?? "Direto";
   const SETORES = ["INFRA", "UDE", "PRODUÇÃO", "GESTÃO"];
 
   // ---------- status do processo seletivo ----------
