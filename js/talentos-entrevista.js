@@ -236,11 +236,11 @@ window.ENTREVISTA = (() => {
         return c.getAttribute("t") === "s" ? comuns[val] ?? "" : c.getAttribute("t") === "inlineStr" ? fala(c) : val;
       }).join(" ")).join("\n")));
     }
-    throw new Error("Use o FORM 124 em Excel (.xlsx ou .xlsm), Word (.docx) ou PDF digitado. Letra de mão e foto o sistema não lê.");
+    throw new Error("Use o FORM 124 em Excel (.xlsx ou .xlsm), Word (.docx), PDF ou foto do formulário.");
   }
   async function lerFormulario(file, lerPdf) {
     const lidos = (await textosDoArquivo(file, lerPdf)).map(lerRespostas).sort((a, b) => b.perguntas - a.perguntas)[0];
-    if (!lidos || lidos.perguntas < 5) throw new Error("Não achei as perguntas do FORM 124 neste arquivo. Se for papel escaneado ou escrito à mão, o sistema não consegue ler.");
+    if (!lidos || lidos.perguntas < 5) throw new Error("Não achei as perguntas do FORM 124 neste arquivo. Se for foto, tire de frente, com boa luz e a folha inteira aparecendo.");
     const { nascimento, cpf, telefone, ...respostas } = lidos.res;
     const d = nascimento?.match(/(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/), iso = d ? `${d[3]}-${d[2].padStart(2, "0")}-${d[1].padStart(2, "0")}`
       : /^\d{4,5}$/.test(nascimento ?? "") ? new Date(Date.UTC(1899, 11, 30) + nascimento * 864e5).toISOString().slice(0, 10) : "";

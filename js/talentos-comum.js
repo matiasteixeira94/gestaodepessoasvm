@@ -332,7 +332,7 @@ window.TALENTOS = (() => {
   const formatarCpf = (v) => { const d = String(v ?? "").replace(/\D/g, ""); return d.length === 11 ? `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}` : String(v ?? ""); };
   const FONTES_CPF = [
     { id: "tjpe", rot: "TJPE · certidão de distribuição (ações criminais)", url: "https://certidoesunificadas.app.tjpe.jus.br/", obrig: true, dica: "No menu: Certidões Criminais → Pessoa Física." },
-    { id: "bnmp", rot: "CNJ · BNMP (mandados de prisão)", url: "https://portalbnmp.cnj.jus.br/", dica: "Banco Nacional de Medidas Penais e Prisões. Marque \"Não sou um robô\" para pesquisar." },
+    { id: "bnmp", rot: "CNJ · BNMP (mandados de prisão)", url: "https://portalbnmp.cnj.jus.br/#/pesquisa-peca", dica: "Banco Nacional de Medidas Penais e Prisões. Marque \"Não sou um robô\" para pesquisar." },
   ];
   const RESULTADOS_CPF = {
     "": { rot: "Não consultado", cor: "#A89F99" },
@@ -444,7 +444,7 @@ window.TALENTOS = (() => {
     c.email ? `mail:${semAcento(c.email).trim()}` : null,
   ].filter(Boolean);
 
-  return { api, chave, publica, cifrar, decifrar, cifrarNome, decifrarNome, abrir, sair, lerArquivo, MAX_ARQUIVO, FUNCOES, EXP, CURSOS, triar, dadosDoCv, rotFuncao, idadeDe,
+  return { api, chave, publica, cifrar, decifrar, cifrarNome, decifrarNome, abrir, sair, lerArquivo, pdfDeJpegs, pdfjs, MAX_ARQUIVO, FUNCOES, EXP, CURSOS, triar, dadosDoCv, rotFuncao, idadeDe,
     SETORES, VINCULOS, vinculoDaFuncao, FASES, MOTIVOS_DESISTENCIA, cpfValido, formatarCpf, FONTES_CPF, RESULTADOS_CPF, situacaoCpf,
     DOCS_CANDIDATO, DOCS_EMPRESA, DOC_STATUS, progressoDocs, emergenciaOk, PARENTESCOS,
     ETAPAS, MESES_BLOQUEIO, somaMeses, PRAZO_DOCS_UTEIS, PRAZO_EXAME_UTEIS, DIAS_RECIFE, somaDiasUteis, isoDia, diaSemana, horaCurta, MAX_ENTRADA, etapaAtual, chavesPessoa, semAcento, b64, d64 };

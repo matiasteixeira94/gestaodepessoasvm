@@ -147,6 +147,8 @@
   };
   const funcaoDe = (r) => r.funcao_definida || r.triagem?.sugerida;
   const vinculoDe = (r) => r.vinculo || T.vinculoDaFuncao(funcaoDe(r));
+  // flag Direto / Indireto da função (pedido de 15/12)
+  const flagFuncao = (k) => { const v = T.vinculoDaFuncao(k); return `<span class="bt-setor bt-vinc-${v.toLowerCase()}" title="Mão de obra ${v.toLowerCase()}">${v.toUpperCase()}</span>`; };
   const chipVinculo = (r) => `<span class="bt-setor bt-vinc-${vinculoDe(r).toLowerCase()}">${vinculoDe(r).toUpperCase()}</span> `;
   const aderencia = (r) => r.triagem?.ranking?.find((x) => x.k === funcaoDe(r))?.pontos ?? 0;
   const chipEtapa = (e, sub = "") => `<span class="bt-chip" style="--cor:${T.ETAPAS[e]?.cor ?? "#888"}">${esc(T.ETAPAS[e]?.rot ?? e)}</span>${sub ? `<small class="bt-chip-sub">${sub}</small>` : ""}`;
@@ -321,14 +323,14 @@
             <button type="button" class="bt-btn-claro" id="bt-qr">${ic("qr")} QR code para candidatos</button>
             <a class="bt-btn-claro" href="talentos.html?rh=1&ugb=${UGB}" target="_blank" rel="noopener">${ic("mais")} Cadastrar currículo</a>
             <button type="button" class="bt-btn-claro bt-btn-destaque" id="bt-checklist">${ic("lista")} Checklist de documentação</button>
-            <button type="button" class="bt-btn-claro" id="bt-importar" title="Currículos de papel de quem já foi reprovado">${ic("arquivo")} Cadastrar reprovados (papel)</button>
+            <button type="button" class="bt-btn-claro" id="bt-importar" title="Currículos entregues em papel: em triagem ou já reprovados">${ic("arquivo")} Cadastrar currículos de papel</button>
             <button type="button" class="bt-btn-claro" id="bt-banco">${ic("estrela")} Banco de talentos (${cont.banco})</button>
             <button type="button" class="bt-btn-claro" id="bt-recarregar">${ic("atualizar")} Atualizar</button>
           </div>
         </div>
         <div class="vg-card bt-funcoes">
           <div class="vg-eyebrow" style="color:var(--accent);">Candidatos por função (ativos)</div>
-          ${porFuncao.length ? porFuncao.map(({ f, q: n }) => `<button type="button" class="bt-funcao${st.funcao === f.k ? " on" : ""}" data-funcao="${f.k}"><span>${esc(f.rot)}</span><i style="width:${(n / porFuncao[0].q) * 100}%"></i><b>${n}</b></button>`).join("") : `<p class="footnote">Nenhum candidato ativo no período. Divulgue o QR code.</p>`}
+          ${porFuncao.length ? porFuncao.map(({ f, q: n }) => `<button type="button" class="bt-funcao${st.funcao === f.k ? " on" : ""}" data-funcao="${f.k}"><span>${esc(f.rot)} ${flagFuncao(f.k)}</span><i style="width:${(n / porFuncao[0].q) * 100}%"></i><b>${n}</b></button>`).join("") : `<p class="footnote">Nenhum candidato ativo no período. Divulgue o QR code.</p>`}
         </div>
       </div>
       <div class="bt-funil">${funil.map((k) => `
@@ -341,7 +343,7 @@
         <div class="bt-barra">
           <input type="search" class="select" id="bt-busca" placeholder="Buscar nome, telefone, cidade, função, indicação…" value="${esc(st.busca)}" />
           <span class="bt-fases" role="group" aria-label="Fase">${[["", "Todas as fases"], ...Object.entries(T.FASES).map(([k, f]) => [k, f.rot])].map(([k, r]) => `<button type="button" data-fase="${k}" aria-pressed="${st.fase === k}">${esc(r)}</button>`).join("")}</span>
-          <select class="select" id="bt-funcao"><option value="">Todas as funções</option>${T.FUNCOES.map((f) => `<option value="${f.k}"${st.funcao === f.k ? " selected" : ""}>${esc(f.rot)}</option>`).join("")}</select>
+          <select class="select" id="bt-funcao"><option value="">Todas as funções</option>${T.FUNCOES.map((f) => `<option value="${f.k}"${st.funcao === f.k ? " selected" : ""}>${esc(f.rot)} (${T.vinculoDaFuncao(f.k)})</option>`).join("")}</select>
           <select class="select" id="bt-vinculo" aria-label="Direto ou indireto"><option value="">Direto e indireto</option>${T.VINCULOS.map((v) => `<option value="${v}"${st.vinculo === v ? " selected" : ""}>${v} (${legiveis.filter((x) => vinculoDe(x.r) === v).length})</option>`).join("")}</select>
           <select class="select" id="bt-setor" aria-label="Setor"><option value="">Todos os setores</option>${[...T.SETORES, "-"].map((s) => `<option value="${s}"${st.setor === s ? " selected" : ""}>${s === "-" ? "Sem setor" : s} (${legiveis.filter((x) => (x.r.setor || "-") === s).length})</option>`).join("")}</select>
           <select class="select" id="bt-ordem">${[["recentes", "Mais recentes"], ["aderencia", "Maior aderência"], ["nome", "Nome"]].map(([k, r]) => `<option value="${k}"${st.ordem === k ? " selected" : ""}>${r}</option>`).join("")}</select>
@@ -462,7 +464,7 @@
     const nomes = (l) => l.map((x) => x.r.cand.nome.split(" ").slice(0, 2).join(" ")).join(", ");
     const ed = vagaEdit && vagaEdit !== "nova" ? vagas.lista.find((v) => v.id === vagaEdit) : null;
     const form = vagaEdit ? `<form class="bt-vaga-form" id="bt-vaga-form" autocomplete="off">
-        <label class="bt-campo"><span>Função</span><select class="select" name="funcao" required>${T.FUNCOES.map((f) => `<option value="${f.k}"${(ed?.funcao ?? st.funcao) === f.k ? " selected" : ""}>${esc(f.rot)}</option>`).join("")}</select></label>
+        <label class="bt-campo"><span>Função</span><select class="select" name="funcao" required>${T.FUNCOES.map((f) => `<option value="${f.k}"${(ed?.funcao ?? st.funcao) === f.k ? " selected" : ""}>${esc(f.rot)} (${T.vinculoDaFuncao(f.k)})</option>`).join("")}</select></label>
         <label class="bt-campo"><span>Quantas pessoas</span><input type="number" class="select" name="qtd" min="1" max="500" step="1" inputmode="numeric" required value="${esc(ed?.qtd ?? "")}" /></label>
         <label class="bt-campo"><span>Aberta em <small>(conta quem for contratado a partir desta data)</small></span><input type="date" class="select" name="aberta_em" min="2020-01-01" max="2099-12-31" required value="${esc(ed?.aberta_em ?? hojeIso())}" /></label>
         <label class="bt-campo bt-vaga-obs"><span>Observação (opcional)</span><input class="select" name="obs" maxlength="160" placeholder="Ex.: reforço para o acabamento de Videiras" value="${esc(ed?.obs ?? "")}" /></label>
@@ -475,7 +477,7 @@
       ${form}
       ${grupos.length ? `<div class="table-wrap"><table class="data bt-vagas-tab"><thead><tr><th>Função</th><th class="n">Vagas</th><th class="n">Contratados</th><th class="n">Faltam</th><th>Andamento</th><th class="n" title="Entrevista, verificação de CPF, teste prático ou documentação">Em processo</th><th class="n" title="Aprovados guardados no Banco de Talentos, prontos para chamar">Banco</th><th class="n">Em triagem</th></tr></thead><tbody>
         ${grupos.map((g) => `<tr class="bt-vaga-linha${g.faltam ? "" : " completa"}" data-vaga-funcao="${g.funcao}" title="Clique para ver os candidatos desta função">
-          <td><b>${esc(T.rotFuncao(g.funcao))}</b>${g.faltam ? "" : ` <span class="bt-vaga-ok">✓ preenchida</span>`}</td>
+          <td><b>${esc(T.rotFuncao(g.funcao))}</b> ${flagFuncao(g.funcao)}${g.faltam ? "" : ` <span class="bt-vaga-ok">✓ preenchida</span>`}</td>
           <td class="n">${g.qtd}</td>
           <td class="n" title="${esc(nomes(g.contratados))}">${g.contratados.length}</td>
           <td class="n"><b class="bt-vaga-faltam">${g.faltam}</b></td>
@@ -523,10 +525,17 @@
     return `<p class="bt-vaga-ficha${g.faltam ? "" : " completa"}">Vagas de ${rot}: <b>${g.contratados.length} de ${g.qtd}</b> preenchidas · ${g.faltam ? `<b>faltam ${g.faltam}</b>` : "todas preenchidas"} · ${g.processo.length} em processo</p>`;
   }
 
-  // ---------- currículos de papel já reprovados (pedido de 15/12) ----------
-  // Uma linha por pessoa: Nome; WhatsApp; Nascimento; Função; Indicação; Observação.
-  // Quem já está no banco (mesmo telefone ou CPF) só muda para Eliminado.
-  const MOTIVO_PAPEL = "Reprovado em seleção anterior (currículo em papel)";
+  // ---------- currículos de papel (pedido de 15/12) ----------
+  // Lista colada (uma linha por pessoa: Nome; WhatsApp; Nascimento; Função; Indicação;
+  // Observação) ou pacote .json com o currículo escaneado de cada pessoa e o texto
+  // lido dele. Cada pessoa entra na situação escolhida: em triagem, reprovada na
+  // entrevista (bloqueia 6 meses) ou eliminada. Quem já está no banco (mesmo telefone
+  // ou CPF) não é duplicado: só muda de situação se for reprovação.
+  const SITUACOES_PAPEL = {
+    triagem: { rot: "Em triagem", hist: "Currículo em papel cadastrado pelo RH" },
+    entrevista: { rot: `Reprovado na entrevista (bloqueia ${T.MESES_BLOQUEIO} meses)`, hist: "Reprovado na entrevista (currículo em papel)" },
+    eliminado: { rot: "Eliminado (não participa mais)", hist: "Reprovado em seleção anterior (currículo em papel)" },
+  };
   function lerLinhasImport(texto) {
     return texto.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !/^nome\s*[;\t]/i.test(l)).map((l) => {
       const [nome = "", tel = "", nasc = "", funcao = "", indicacao = "", obs = ""] = l.split(/\s*[;\t]\s*/);
@@ -540,63 +549,88 @@
   }
   function importarEliminados() {
     const modal = document.getElementById("bt-modal");
-    modal.innerHTML = `<div class="bt-fundo" id="bt-fundo"></div><div class="bt-qr-box bt-import-box" role="dialog" aria-label="Importar reprovados">
+    modal.innerHTML = `<div class="bt-fundo" id="bt-fundo"></div><div class="bt-qr-box bt-import-box" role="dialog" aria-label="Cadastrar currículos de papel">
       <button type="button" class="bt-fechar" id="bt-i-fechar" aria-label="Fechar">✕</button>
-      <div class="card-title">Cadastrar currículos de papel já reprovados · ${UGB}</div>
-      <p class="footnote">Uma pessoa por linha, separando com ponto e vírgula: <b>Nome; WhatsApp; Nascimento; Função; Quem indicou; Observação</b>. Só nome e WhatsApp são obrigatórios. Entram direto como <b>Eliminado</b>, e quem já estiver no banco com o mesmo telefone passa para Eliminado.</p>
-      <label class="bt-campo"><span>Lista</span><textarea class="select" id="bt-i-txt" rows="10" placeholder="JOSÉ DA SILVA; (81) 99999-0000; 01/02/1990; Servente; Edson (Infra); Belo Jardim"></textarea></label>
-      <label class="bt-campo"><span>Motivo (aparece na ficha e no aviso de reprovado)</span><input class="select" id="bt-i-motivo" maxlength="120" value="${esc(MOTIVO_PAPEL)}" /></label>
+      <div class="card-title">Cadastrar currículos de papel · ${UGB}</div>
+      <label class="bt-campo"><span>Pacote com os currículos escaneados (.json), se tiver</span><input type="file" class="select" id="bt-i-pacote" accept=".json,application/json" /></label>
+      <p class="footnote" style="margin:0;">Ou cole a lista, uma pessoa por linha: <b>Nome; WhatsApp; Nascimento; Função; Quem indicou; Observação</b>. Só nome e WhatsApp são obrigatórios.</p>
+      <label class="bt-campo"><span>Lista</span><textarea class="select" id="bt-i-txt" rows="8" placeholder="JOSÉ DA SILVA; (81) 99999-0000; 01/02/1990; Servente; Edson (Infra); Belo Jardim"></textarea></label>
+      <label class="bt-campo"><span>Situação de quem está na lista colada</span><select class="select" id="bt-i-sit">${Object.entries(SITUACOES_PAPEL).map(([k, s]) => `<option value="${k}"${k === "triagem" ? " selected" : ""}>${esc(s.rot)}</option>`).join("")}</select></label>
       <div id="bt-i-previa"></div>
-      <div class="bt-docs-acoes"><button type="button" class="btn btn-primary" id="bt-i-ok" disabled>Cadastrar como eliminados</button><span class="footnote" id="bt-i-msg" role="status"></span></div></div>`;
-    let fila = [], rodando = false;
+      <div class="bt-docs-acoes"><button type="button" class="btn btn-primary" id="bt-i-ok" disabled>Cadastrar</button><span class="footnote" id="bt-i-msg" role="status"></span></div></div>`;
+    let fila = [], pacote = null, rodando = false;
     const fechar = () => { if (!rodando) modal.innerHTML = ""; };
     document.getElementById("bt-fundo").onclick = fechar;
     document.getElementById("bt-i-fechar").onclick = fechar;
-    const txt = document.getElementById("bt-i-txt"), ok = document.getElementById("bt-i-ok"), m = document.getElementById("bt-i-msg");
-    txt.addEventListener("input", () => {
+    const txt = document.getElementById("bt-i-txt"), sit = document.getElementById("bt-i-sit"), ok = document.getElementById("bt-i-ok"), m = document.getElementById("bt-i-msg");
+    const atualizar = () => {
       fila = lerLinhasImport(txt.value);
+      // pacote: cada linha traz a própria situação, o currículo e o texto lido
+      fila.forEach((x, i) => { const p = pacote?.[i]; x.sit = p && p.linha.split(";")[0].trim() === x.cand.nome ? p.situacao : sit.value; x.cv = p?.cv; x.texto = p?.texto ?? ""; });
       const bons = fila.filter((x) => !x.erro);
-      document.getElementById("bt-i-previa").innerHTML = fila.length ? `<div class="table-wrap" style="max-height:260px;"><table class="data"><thead><tr><th>Nome</th><th>WhatsApp</th><th>Função</th><th>Indicação</th><th>Situação</th></tr></thead><tbody>
-        ${fila.map((x) => `<tr><td>${esc(x.cand.nome)}</td><td>${esc(x.cand.telefone)}</td><td>${esc(x.fk ? T.rotFuncao(x.fk) : x.funcao || "—")}</td><td>${esc(x.indicacao || "—")}</td><td>${x.erro ? `<b class="bt-docs-vencido">⚠ ${x.erro}</b>` : x.existe ? (etapaVista(x.existe) === "eliminado" ? "já eliminado no banco" : `já no banco (${esc(T.ETAPAS[etapaVista(x.existe)]?.rot ?? "")}): vai para Eliminado`) : "novo"}</td></tr>`).join("")}</tbody></table></div>` : "";
+      const sitDe = (x) => (!x.existe ? `novo · <b>${esc(SITUACOES_PAPEL[x.sit].rot)}</b>` : x.sit === "triagem" ? `já está no banco (${esc(T.ETAPAS[etapaVista(x.existe)]?.rot ?? "")}): não muda` : `já no banco (${esc(T.ETAPAS[etapaVista(x.existe)]?.rot ?? "")}) → <b>${esc(SITUACOES_PAPEL[x.sit].rot)}</b>`);
+      document.getElementById("bt-i-previa").innerHTML = fila.length ? `<div class="table-wrap" style="max-height:300px;"><table class="data"><thead><tr><th>Nome</th><th>WhatsApp</th><th>Função</th><th>Indicação</th><th>Currículo</th><th>Situação</th></tr></thead><tbody>
+        ${fila.map((x) => `<tr><td>${esc(x.cand.nome)}</td><td>${esc(x.cand.telefone)}</td><td>${esc(x.fk ? T.rotFuncao(x.fk) : x.funcao || "—")}</td><td>${esc(x.indicacao || "—")}</td><td>${x.cv ? "✓" : "—"}</td><td>${x.erro ? `<b class="bt-docs-vencido">⚠ ${x.erro}</b>` : sitDe(x)}</td></tr>`).join("")}</tbody></table></div>` : "";
       ok.disabled = !bons.length;
-      m.textContent = fila.length ? `${bons.length} de ${fila.length} linha(s) prontas.` : "";
+      const conta = (k) => bons.filter((x) => x.sit === k).length;
+      m.textContent = fila.length ? `${bons.length} de ${fila.length} prontas: ${Object.keys(SITUACOES_PAPEL).map((k) => conta(k) ? `${conta(k)} ${SITUACOES_PAPEL[k].rot.split(" (")[0].toLowerCase()}` : "").filter(Boolean).join(", ")}.` : "";
+    };
+    txt.addEventListener("input", () => { pacote = null; atualizar(); });
+    sit.addEventListener("change", atualizar);
+    document.getElementById("bt-i-pacote").addEventListener("change", async (ev) => {
+      const f = ev.target.files[0]; if (!f) return;
+      try {
+        const j = JSON.parse(await f.text());
+        if (!Array.isArray(j.pessoas)) throw new Error("não é um pacote de currículos");
+        pacote = j.pessoas.filter((p) => typeof p.linha === "string" && SITUACOES_PAPEL[p.situacao]);
+        txt.value = pacote.map((p) => p.linha).join("\n");
+        atualizar();
+      } catch (e) { m.textContent = `⚠ Não consegui ler o pacote: ${e.message}`; }
     });
     ok.onclick = async () => {
-      const motivo = document.getElementById("bt-i-motivo").value.trim() || MOTIVO_PAPEL;
-      const bons = fila.filter((x) => !x.erro && !(x.existe && etapaVista(x.existe) === "eliminado"));
-      rodando = true; ok.disabled = true; txt.disabled = true;
+      const bons = fila.filter((x) => !x.erro && !(x.existe && (x.sit === "triagem" || etapaVista(x.existe) === x.sit || (x.sit === "entrevista" && etapaVista(x.existe) === "bloqueado"))));
+      if (!bons.length) { m.textContent = "Nada a cadastrar: todos já estão no banco nessa situação."; return; }
+      rodando = true; ok.disabled = true; txt.disabled = true; sit.disabled = true;
       let feitos = 0; const falhas = [];
       for (const x of bons) {
         m.textContent = `Cadastrando ${feitos + 1} de ${bons.length}…`;
         const agora = new Date().toISOString(), extra = [x.funcao && !x.fk ? `função: ${x.funcao}` : "", x.obs].filter(Boolean).join(" · ");
-        const hist = { em: agora, etapa: "eliminado", por: session.nome, obs: `${motivo}${extra ? ` · ${extra}` : ""}` };
+        const etapa = x.sit === "entrevista" ? "bloqueado" : x.sit;
+        const reprova = (s) => {
+          s.etapa = etapa;
+          if (x.sit === "entrevista") { s.motivo_bloqueio = "entrevista"; s.bloqueado_ate = T.somaMeses(agora, T.MESES_BLOQUEIO); }
+          if (x.sit === "eliminado") s.motivo_eliminacao = SITUACOES_PAPEL.eliminado.hist;
+          s.historico.push({ em: agora, etapa, por: session.nome, obs: `${SITUACOES_PAPEL[x.sit].hist}${extra ? ` · ${extra}` : ""}` });
+        };
         try {
           if (x.existe) {
             const n = structuredClone(x.existe.r);
             n.status ??= { etapa: "triagem", historico: [] };
-            n.status.etapa = "eliminado"; n.status.motivo_eliminacao = motivo; n.status.historico.push(hist);
+            reprova(n.status);
             if (x.indicacao && !n.indicacao) n.indicacao = x.indicacao;
             const { sha } = await T.api(null, { acao: "atualizar", id: x.existe.id, sha: x.existe.sha, token: acesso.token, registro: await T.cifrar(n, acesso.pub) });
             x.existe.r = n; x.existe.sha = sha;
           } else {
             const cand = Object.fromEntries(Object.entries(x.cand).filter(([, v]) => v));
-            const triagem = T.triar(cand, "");
+            const triagem = T.triar(cand, x.texto);
+            const status = { etapa: "triagem", historico: [{ em: agora, etapa: "triagem", por: session.nome, obs: SITUACOES_PAPEL.triagem.hist + (x.sit === "triagem" && extra ? ` · ${extra}` : "") }] };
+            if (x.sit !== "triagem") reprova(status);
             const registro = {
-              cand, ugb: UGB, origem: "Papel (importado)", enviado_em: agora, triagem,
-              funcao_definida: x.fk && x.fk !== triagem.sugerida ? x.fk : null, indicacao: x.indicacao,
-              status: { etapa: "eliminado", motivo_eliminacao: motivo, historico: [{ em: agora, etapa: "triagem", por: session.nome, obs: "Currículo em papel cadastrado pelo RH" }, hist] },
+              cand, ugb: UGB, origem: "Papel (RH)", enviado_em: agora, triagem, texto_cv: x.texto || undefined,
+              arquivo: x.cv ? { nome: x.cv.nome, tipo: x.cv.tipo } : undefined,
+              funcao_definida: x.fk && x.fk !== triagem.sugerida ? x.fk : null, indicacao: x.indicacao, status,
             };
-            await T.api(null, { acao: "enviar", registro: await T.cifrar(registro, acesso.pub), token: acesso.token });
+            await T.api(null, { acao: "enviar", registro: await T.cifrar(registro, acesso.pub), cv: x.cv ? await T.cifrar(x.cv, acesso.pub) : undefined, token: acesso.token });
           }
           feitos++;
         } catch (e) {
           falhas.push(`${x.cand.nome} (${e.message})`);
-          if (e.status === 429) { falhas.push("O servidor limitou os envios. Espere 1 hora ou publique a atualização da API (envio com a senha do RH não tem limite)."); break; }
+          if (e.status === 429) { falhas.push("O servidor limitou os envios. Espere 1 hora e cadastre de novo: quem já entrou não é duplicado."); break; }
         }
       }
       rodando = false;
-      m.innerHTML = `✓ ${feitos} cadastrado(s) como eliminado.${falhas.length ? ` <b class="bt-docs-vencido">Falharam: ${esc(falhas.join("; "))}</b>` : ""}`;
-      if (feitos) { msg = `${feitos} currículo(s) de papel cadastrados como eliminados.`; setTimeout(() => { modal.innerHTML = ""; carregar(); }, falhas.length ? 6000 : 1200); }
+      m.innerHTML = `✓ ${feitos} cadastrado(s).${falhas.length ? ` <b class="bt-docs-vencido">Falharam: ${esc(falhas.join("; "))}</b>` : ""}`;
+      if (feitos) { msg = `${feitos} currículo(s) de papel cadastrados.`; setTimeout(() => { modal.innerHTML = ""; carregar(); }, falhas.length ? 8000 : 1200); }
     };
   }
 
@@ -724,7 +758,7 @@
         </div>
         <div class="bt-docs-grupo">Fontes oficiais <small>(consulte no site do órgão e registre o resultado · * obrigatória)</small></div>
         ${T.FONTES_CPF.map((f) => { const fo = fontes[f.id] || {}; return `<div class="bt-fonte bt-fonte-${fo.res || "nao"}">
-          <div class="bt-doc-txt"><b>${esc(f.rot)}${f.obrig ? ` <span class="bt-obrig">*</span>` : ""}</b><small>${esc(f.dica)} <a href="${f.url}" target="_blank" rel="noopener">abrir site ↗</a></small></div>
+          <div class="bt-doc-txt"><b>${esc(f.rot)}${f.obrig ? ` <span class="bt-obrig">*</span>` : ""}</b><small>${esc(f.dica)} <a href="${f.url}" target="_blank" rel="noopener noreferrer">abrir site ↗</a></small></div>
           <div class="bt-fonte-campos">
             <select class="select" name="res_${f.id}">${Object.entries(T.RESULTADOS_CPF).map(([k, r]) => `<option value="${k}"${(fo.res || "") === k ? " selected" : ""}>${r.rot}</option>`).join("")}</select>
             <input type="date" class="select" name="em_${f.id}" value="${esc(fo.em || "")}" title="Data da consulta" />
@@ -855,7 +889,7 @@
       <summary><h4>Roteiro de entrevista · FORM 124</h4><span class="bt-docs-resumo" id="bt-ent-cont">${esc(contEnt(ent))}</span></summary>
       <form id="bt-ent-form" autocomplete="off">
         <p class="footnote" style="margin:0 0 10px;">Mesmas perguntas e mesma ordem do FORM 124. Nenhum campo é obrigatório: preencha o que precisar e salve.</p>
-        <div class="bt-ent-arq"><label class="btn"><input type="file" id="bt-ent-arq" accept=".xlsx,.xlsm,.docx,.pdf,.txt" hidden />${ic("arquivo")}Subir FORM 124 preenchido</label><span class="footnote" id="bt-ent-arq-msg" role="status">Excel, Word ou PDF digitado: as respostas entram nos campos. Não lê letra de mão.</span></div>
+        <div class="bt-ent-arq"><label class="btn"><input type="file" id="bt-ent-arq" accept=".xlsx,.xlsm,.docx,.pdf,.txt,image/*" hidden />${ic("arquivo")}Subir FORM 124 preenchido</label><span class="footnote" id="bt-ent-arq-msg" role="status">Excel, Word, PDF ou foto/escaneado do formulário em papel: as respostas entram nos campos. Letra de mão pode sair com erros: confira.</span></div>
         <div class="bt-docs-dados">
           <label class="bt-campo"><span>Data de nascimento (para consulta)</span><input type="date" class="select" name="nascimento" max="2099-12-31" value="${esc(ent.nascimento ?? item.r.cand.nascimento ?? "")}" /></label>
           <label class="bt-campo"><span>CPF (para consulta)</span><input class="select" name="cpf" inputmode="numeric" maxlength="14" placeholder="000.000.000-00" value="${esc(item.r.verificacao?.cpf ? T.formatarCpf(item.r.verificacao.cpf) : ent.cpf ?? T.formatarCpf(item.r.cand.cpf || ""))}"${item.r.verificacao?.cpf ? ` readonly title="Já informado na verificação de CPF"` : ""} /></label>
@@ -892,7 +926,31 @@
       if (!file) return;
       aviso.textContent = "Lendo…";
       try {
-        const lido = await E.lerFormulario(file, async (f) => (await T.lerArquivo(f)).texto);
+        // foto ou PDF escaneado (pedido de 15/12): lê o texto da imagem (OCR) e procura as perguntas nele
+        let porFoto = false;
+        const ocr = async (f) => {
+          porFoto = true;
+          aviso.textContent = "Lendo a foto do formulário… (a 1ª vez demora ~30 s)";
+          if (!window.Tesseract) await new Promise((ok, erro) => { const s = document.createElement("script"); s.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"; s.onload = ok; s.onerror = erro; document.head.append(s); });
+          const w = await window.Tesseract.createWorker("por"), textos = [];
+          try {
+            if (f.type.startsWith("image/")) textos.push((await w.recognize(f)).data.text);
+            else {
+              const doc = await (await T.pdfjs()).getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise;
+              for (let i = 1; i <= Math.min(doc.numPages, 10); i++) {
+                aviso.textContent = `Lendo a página ${i} de ${Math.min(doc.numPages, 10)}…`;
+                const pg = await doc.getPage(i), v0 = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: 2000 / Math.max(v0.width, v0.height) });
+                const c = Object.assign(document.createElement("canvas"), { width: Math.round(vp.width), height: Math.round(vp.height) });
+                const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+                await pg.render({ canvasContext: g, viewport: vp }).promise;
+                textos.push((await w.recognize(c)).data.text);
+              }
+            }
+          } finally { await w.terminate(); }
+          return textos.join("\n");
+        };
+        const arq = file.type.startsWith("image/") ? new File([await ocr(file)], "form124.txt", { type: "text/plain" }) : file;
+        const lido = await E.lerFormulario(arq, async (f) => { const t = (await T.lerArquivo(f)).texto; return t.replace(/\s/g, "").length > 200 ? t : ocr(f); });
         if (!form.isConnected) return;
         let postas = 0, mantidas = 0;
         // não apaga o que já foi digitado
@@ -900,7 +958,7 @@
         Object.entries(lido.respostas).forEach(([k, v]) => por(form[`p_${k}`], v));
         por(form.nascimento, lido.nascimento); por(form.cpf, T.cpfValido(lido.cpf) ? T.formatarCpf(lido.cpf) : ""); por(form.telefone, lido.telefone);
         if (postas) mudou();
-        aviso.textContent = postas ? `✓ ${postas} campo(s) preenchido(s)${mantidas ? `; ${mantidas} já tinha(m) texto e ficou como estava` : ""}. Confira e salve.` : mantidas ? "Os campos já tinham texto, não mudei nada." : "O formulário está sem respostas.";
+        aviso.textContent = postas ? `✓ ${postas} campo(s) preenchido(s)${mantidas ? `; ${mantidas} já tinha(m) texto e ficou como estava` : ""}.${porFoto ? " Lido da foto: confira cada resposta (letra de mão pode sair com erros)." : ""} Confira e salve.` : mantidas ? "Os campos já tinham texto, não mudei nada." : "O formulário está sem respostas.";
       } catch (e) { aviso.textContent = `⚠ ${e.message}`; }
       ev.target.value = "";
     });
@@ -1581,6 +1639,9 @@
       // valor (redesenhar a cada tecla tirava o cursor do campo e estragava a data)
       if (el.dataset.dado === "transporte") return editar((d) => { d.dados.transporte = el.value; if (el.value !== "Sim") delete d.dados.passagens; }, '[data-dado="transporte"]');
       if (el.dataset.dado === "sexo") return editar((d) => { d.dados.sexo = el.value; if (el.value === "Feminino") d.itens.reservista = "na"; else if (d.itens.reservista === "na") d.itens.reservista = "pendente"; }, '[data-dado="sexo"]');
+      // data pela metade (ano ainda sendo digitado, ex.: 0002) não vai para o rascunho: um redesenho da ficha
+      // no meio da digitação devolveria a data errada para o campo (bug de 15/12)
+      if (el.type === "date" && el.value && el.value < "1900") return;
       const d = structuredClone(docsDe(item)); d.itens ??= {}; d.dados ??= {}; d.dados[el.dataset.dado] = el.value; rascunho.set(item.id, d);
       const b = document.getElementById("bt-docs-salvar"); b.disabled = false; b.textContent = "Salvar documentação";
       document.getElementById("bt-docs-descartar").hidden = document.getElementById("bt-docs-aviso").hidden = false;
