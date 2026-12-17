@@ -1096,7 +1096,7 @@
       `Olá, ${item.r.cand.nome.split(" ")[0]}! Aqui é da Viana & Moura. Parabéns pela aprovação no teste prático!`,
       `Para seguir com a sua admissão, precisamos destes documentos (os marcados com * são obrigatórios):\n${lista.map((x) => `• ${x.rot}${x.obrig ? " *" : ""}${x.cond ? ` (${x.cond.replace(/\.$/, "").replace(/^./, (l) => l.toLowerCase())})` : ""}`).join("\n")}`,
       "Precisamos também do nome, telefone e parentesco de um contato de emergência. *",
-      link ? `Envie tudo por este link, que é só seu (não repasse): ${link}\nNo mesmo link você preenche os seus dados para a ficha de cadastro.` : "Envie as fotos ou os PDFs por esta conversa.",
+      link ? `Envie tudo por este link, que é só seu (não repasse): ${link}` : "Envie as fotos ou os PDFs por esta conversa.",
       `⏰ Prazo para envio: *${pz.limite.toLocaleDateString("pt-BR")}* (${T.PRAZO_DOCS_UTEIS} dias úteis).`,
     ].join("\n\n");
   }
@@ -1296,7 +1296,7 @@
   function listaRecebidosHtml(lista) {
     if (!lista?.length) return `<p class="footnote">O candidato ainda não enviou nada.</p>`;
     return `<ul class="bt-recebidos">${lista.map((x) => `<li><span><b>${esc(rotRecebido(x.doc))}</b><small>${dataHoraBR(x.em)}</small></span><button type="button" class="btn" data-arq="${esc(x.nome)}">Abrir</button></li>`).join("")}</ul>
-      <p class="footnote" style="margin:0;">✓ Já marcados como Entregue no checklist, e os dados da ficha de cadastro já foram para o FORM 47. Depois de olhar, mude para Conferido; se a foto estiver ruim, volte para Pendente e peça outra.</p>`;
+      <p class="footnote" style="margin:0;">✓ Já marcados como Entregue no checklist. Depois de olhar, mude para Conferido; se a foto estiver ruim, volte para Pendente e peça outra.</p>`;
   }
   async function mostrarRecebidos(item) {
     const alvo = () => (aberto === item.id ? document.getElementById("bt-recebidos") : null);
@@ -1422,7 +1422,7 @@
     };
     return `<section class="bt-f47"><details class="bt-docs-det" id="bt-f47-det"${aberto47.has(item.id) || editando ? " open" : ""}>
       <summary><h4>Ficha de cadastro · FORM 47</h4><span class="bt-docs-resumo">${total - falta.length}/${total} obrigatórios${rc ? ` · Recife ${rc.enviado ? "✓ enviada" : `até ${rc.limite.toLocaleDateString("pt-BR")}`}` : ""}</span></summary>
-      <p class="footnote" style="margin:0 0 10px;">Já vem preenchida com o que o sistema sabe e com o que o candidato mandou pelo link. Confira com os documentos e baixe a planilha para mandar a Recife: na planilha tudo sai em MAIÚSCULAS e sem pontuação.</p>
+      <p class="footnote" style="margin:0 0 10px;">Preenchida só pelo DP: já vem com o que o sistema sabe, e o botão abaixo lê os documentos enviados. Confira com os documentos e baixe a planilha para mandar a Recife: na planilha tudo sai em MAIÚSCULAS e sem pontuação.</p>
       ${rc ? `<p class="${rc.vencido ? "bt-aviso" : "footnote"}" style="margin:0 0 10px;">Envio para Recife: até <b>${rc.limite.toLocaleDateString("pt-BR")}</b> (${T.DIAS_RECIFE} dias antes da admissão)${rc.vencido ? " · ATRASADO" : ""}${rc.enviado ? ` · ✓ enviada em ${dataBR(`${rc.enviado}T12:00:00`)}` : ""}</p>` : `<p class="footnote" style="margin:0 0 10px;">Informe a admissão prevista no checklist (FORM 26) para calcular o prazo de envio a Recife (${T.DIAS_RECIFE} dias antes).</p>`}
       <div class="bt-f47-ler"><button type="button" class="btn" id="bt-f47-ler">${ic("conversa")}Ler os documentos enviados e preencher</button><small class="footnote">Lê RG, CPF, CNH, título, PIS/carteira de trabalho, comprovante de residência, cartão do SUS, reservista, comprovante bancário e certidão. Só preenche campos vazios; confira cada um (marcado com "lido") e salve.</small></div>
       ${aviso47.get(item.id) ? `<p class="bt-aviso" style="margin:0 0 10px;">${aviso47.get(item.id)}</p>` : ""}
